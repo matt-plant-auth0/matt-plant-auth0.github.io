@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic Rail Ticketing Demo: Journeys and Architecture</title>
+<style>
+  :root {
+    --orange: #eb5424; --orange-dark: #c93f12; --orange-soft: #fff1eb;
+    --navy: #16214d; --navy-2: #1f2d66; --ink: #1b2236; --muted: #5d667a;
+    --line: #e4e7ee; --bg: #f7f8fb; --card: #fff;
+    --teal: #0f8b8d; --violet: #6d4aff; --blue: #2f6fed; --green: #2e8b57;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  a { color: inherit; }
+
+  /* hero */
+  .hero { background: radial-gradient(1200px 400px at 85% -10%, rgba(235,84,36,.35), transparent 60%), linear-gradient(135deg, var(--navy), var(--navy-2)); color: #fff; padding: 56px 24px 64px; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .01em; margin-bottom: 36px; }
+  .brand .mark { width: 30px; height: 30px; border-radius: 8px; background: var(--orange); display: grid; place-items: center; }
+  .brand .mark svg { width: 18px; height: 18px; }
+  .brand small { font-weight: 500; color: #b9c2e6; margin-left: 6px; }
+  .hero h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.12; margin: 0 0 14px; max-width: 800px; letter-spacing: -.01em; }
+  .hero h1 em { font-style: normal; color: #ff9a76; }
+  .hero p { font-size: 18px; color: #d5dbf3; max-width: 740px; margin: 0; }
+  .pills { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+  .pill { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); padding: 6px 14px; border-radius: 999px; font-size: 14px; }
+
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; gap: 4px; padding: 8px 24px; overflow-x: auto; }
+  nav a { text-decoration: none; padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  nav a:hover { background: var(--orange-soft); color: var(--orange-dark); }
+
+  main .wrap { padding: 0 24px; }
+  section { padding: 56px 0 8px; scroll-margin-top: 48px; }
+  .eyebrow { color: var(--orange); font-weight: 700; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 6px; }
+  h2 { font-size: clamp(26px, 3.4vw, 34px); line-height: 1.2; margin: 0 0 10px; color: var(--navy); letter-spacing: -.01em; }
+  .lede { font-size: 18px; color: var(--muted); max-width: 780px; margin: 0 0 28px; }
+
+  .grid { display: grid; gap: 18px; }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
+  .g4 { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; box-shadow: 0 1px 2px rgba(22,33,77,.04), 0 8px 24px rgba(22,33,77,.04); }
+  .card h3 { margin: 0 0 6px; font-size: 19px; color: var(--navy); }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  /* persona cards */
+  .persona-card { position: relative; overflow: hidden; }
+  .persona-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 5px; background: var(--c); }
+  .avatar { width: 52px; height: 52px; border-radius: 50%; background: var(--c); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 22px; margin-bottom: 12px; }
+  .persona-card .role { font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+  .facts { list-style: none; margin: 14px 0 0; padding: 0; font-size: 14px; }
+  .facts li { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .facts b { min-width: 86px; color: var(--navy); }
+  .facts span { color: var(--muted); }
+
+  /* architecture */
+  .arch { display: grid; gap: 0; }
+  .layer { border-radius: 18px; padding: 20px 22px; border: 1px solid var(--line); background: #fff; }
+  .layer h3 { margin: 0 0 4px; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; }
+  .layer > p { margin: 0 0 14px; font-size: 14px; color: var(--muted); }
+  .items { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .item { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .item b { display: block; font-size: 15px; color: var(--navy); }
+  .item span { font-size: 13px; color: var(--muted); }
+  .l-clients { background: #f1f3f9; } .l-clients h3 { color: #5b6784; }
+  .l-app { background: #fff; border: 2px solid var(--navy); } .l-app h3 { color: var(--navy); }
+  .l-auth0 { background: var(--orange-soft); border: 2px solid var(--orange); } .l-auth0 h3 { color: var(--orange-dark); }
+  .l-auth0 .item { border-color: #f6c3b0; }
+  .l-data { background: #eef4ff; border-color: #c6d8fb; } .l-data h3 { color: var(--blue); }
+  .l-data .item { border-color: #c6d8fb; }
+  .l-notify { background: #eef8f1; border-color: #c4e5cf; } .l-notify h3 { color: var(--green); }
+  .l-notify .item { border-color: #c4e5cf; }
+  .item.sim { border-style: dashed; border-color: #aab3c5; }
+  .link { display: flex; align-items: center; justify-content: center; gap: 10px; height: 52px; color: var(--muted); font-size: 13px; }
+  .link::before, .link::after { content: ""; width: 2px; height: 20px; background: currentColor; opacity: .35; }
+  .link .arrow { font-size: 18px; color: var(--navy); }
+  .link.o .arrow, .link.o { color: var(--orange-dark); }
+  .two { display: grid; gap: 18px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; font-size: 13px; color: var(--muted); }
+  .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; border: 2px solid; }
+
+  /* how auth0 protects */
+  .steps4 { counter-reset: s; }
+  .steps4 .card { position: relative; padding-top: 52px; }
+  .steps4 .card::before { counter-increment: s; content: counter(s); position: absolute; top: 16px; left: 22px; width: 28px; height: 28px; border-radius: 50%; background: var(--orange); color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 14px; }
+
+  /* journeys */
+  .journey-head { display: flex; gap: 16px; align-items: center; margin-bottom: 8px; }
+  .journey-head .avatar { margin: 0; flex: none; }
+  .journey-head h2 { margin: 0; font-size: 28px; }
+  .journey-head p { margin: 2px 0 0; color: var(--muted); }
+  .timeline { list-style: none; margin: 24px 0 0; padding: 0; position: relative; }
+  .timeline::before { content: ""; position: absolute; left: 21px; top: 10px; bottom: 10px; width: 2px; background: var(--line); }
+  .timeline li { position: relative; padding: 0 0 18px 64px; }
+  .dot { position: absolute; left: 0; top: 0; width: 44px; height: 44px; border-radius: 50%; background: #fff; border: 3px solid var(--c, var(--navy)); display: grid; place-items: center; font-weight: 700; color: var(--navy); }
+  .tcard { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; }
+  .tcard h4 { margin: 0 0 2px; font-size: 17px; color: var(--navy); }
+  .tcard p { margin: 0; font-size: 15px; color: var(--muted); }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 2px 9px; border-radius: 999px; margin-bottom: 6px; background: #eceff6; color: #4a5470; }
+  .badge.a0 { background: var(--orange); color: #fff; }
+  .badge.staff { background: #d9f1f1; color: #0b6567; }
+  .badge.sys { background: #eceff6; color: #4a5470; }
+  li.auth0 .dot { border-color: var(--orange); }
+  li.auth0 .tcard { border-color: #f6c3b0; background: linear-gradient(0deg, #fff, #fff) padding-box; box-shadow: inset 4px 0 0 var(--orange); }
+  .moment { margin-top: 10px; background: var(--orange-soft); border-radius: 10px; padding: 8px 12px; font-size: 14px; color: var(--ink); }
+  .moment b { color: var(--orange-dark); }
+
+  /* table */
+  table { width: 100%; border-collapse: collapse; font-size: 15px; background: #fff; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); }
+  th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--navy); color: #fff; font-weight: 600; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+  tr:last-child td { border-bottom: 0; }
+  .tablewrap { overflow-x: auto; }
+  .real { color: var(--green); font-weight: 700; } .simd { color: var(--muted); font-weight: 700; }
+
+  .cta { margin: 56px 0 0; background: linear-gradient(135deg, var(--navy), var(--navy-2)); color: #fff; border-radius: 20px; padding: 32px; }
+  .cta h2 { color: #fff; font-size: 26px; }
+  .cta p { color: #cfd6f2; margin: 0; max-width: 760px; }
+  footer { padding: 32px 24px 48px; color: var(--muted); font-size: 13px; max-width: 1100px; margin: 0 auto; }
+  @media print { nav { display: none; } .hero { padding: 28px; } section { break-inside: avoid-page; } }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="brand">
+      <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5L15.5 10"/></svg></span>
+      <span>Auth0 <small>Agentic rail ticketing demo</small></span>
+    </div>
+    <h1>Rail tickets that an AI agent can book, <em>safely</em>.</h1>
+    <p>A working demo of a national rail retailer where travellers use ChatGPT, a website or a mobile app. Auth0 makes sure every agent is known, every permission is chosen by the traveller, and nothing is bought without their approval.</p>
+    <div class="pills"><span class="pill">3 travellers</span><span class="pill">3 channels</span><span class="pill">1 Auth0 tenant</span><span class="pill">No AI model inside the app</span></div>
+  </div>
+</header>
+
+<nav><div class="wrap">
+  <a href="#story">The story</a>
+  <a href="#architecture">How it fits together</a>
+  <a href="#protect">Protecting agents</a>
+  <a href="#alice">Alice</a>
+  <a href="#bob">Bob</a>
+  <a href="#carl">Carl</a>
+  <a href="#data">Real vs simulated</a>
+</div></nav>
+
+<main><div class="wrap">
+
+<section id="story">
+  <div class="eyebrow">The story</div>
+  <h2>Three travellers, three ways to travel</h2>
+  <p class="lede">Each traveller is a separate Auth0 user with their own profile. The same profile follows them everywhere, so the agent, the website and the phone app all know who they are and what they need.</p>
+  <div class="grid g3">
+    <div class="card persona-card" style="--c: var(--violet)">
+      <div class="avatar">A</div>
+      <h3>Alice</h3>
+      <div class="role">Frequent traveller, 25, lives in her AI assistant</div>
+      <p>Plans a weekend trip by chatting to ChatGPT. She wants the best price, but she wants to approve any purchase herself.</p>
+      <ul class="facts">
+        <li><b>Channel</b><span>ChatGPT, or a personal agent such as Poppy</span></li>
+        <li><b>Sign-in</b><span>Password and passkey, or Google. Both link to one profile</span></li>
+        <li><b>Auth0 shows</b><span>Agent consent, approval for purchases, spending limits, revoking an agent</span></li>
+      </ul>
+    </div>
+    <div class="card persona-card" style="--c: var(--teal)">
+      <div class="avatar">B</div>
+      <h3>Bob</h3>
+      <div class="role">Wheelchair user, travels the same route every week</div>
+      <p>Books on the website. Because his profile already says what help he needs, station staff are alerted automatically. No phone calls.</p>
+      <ul class="facts">
+        <li><b>Channel</b><span>Website on a desktop</span></li>
+        <li><b>Sign-in</b><span>Passkey, no password</span></li>
+        <li><b>Auth0 shows</b><span>Profile-driven automation, consent to share, staff roles</span></li>
+      </ul>
+    </div>
+    <div class="card persona-card" style="--c: var(--blue)">
+      <div class="avatar">C</div>
+      <h3>Carl</h3>
+      <div class="role">Tourist on a day trip to Stonehenge</div>
+      <p>Installs the mobile app, signs up in seconds and books one ticket that covers train, bus and entry.</p>
+      <ul class="facts">
+        <li><b>Channel</b><span>Mobile app (installs from the browser)</span></li>
+        <li><b>Sign-in</b><span>Email code or Google, or continue as a guest</span></li>
+        <li><b>Auth0 shows</b><span>Low-friction sign-up, guest becomes a member</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="architecture">
+  <div class="eyebrow">How it fits together</div>
+  <h2>One app, one identity layer</h2>
+  <p class="lede">Everything runs as a single web application. Auth0 sits in the middle as the identity layer: it signs people in, records what each agent is allowed to do, and asks for approval when money is involved.</p>
+
+  <div class="arch">
+    <div class="layer l-clients">
+      <h3>1 · People and agents</h3>
+      <p>How travellers reach the service</p>
+      <div class="items">
+        <div class="item"><b>ChatGPT or Claude</b><span>Alice's assistant</span></div>
+        <div class="item"><b>Personal agent (Poppy)</b><span>Alice, via the Poppy playground</span></div>
+        <div class="item"><b>Website</b><span>Bob</span></div>
+        <div class="item"><b>Mobile app</b><span>Carl</span></div>
+        <div class="item"><b>Station staff screen</b><span>Receives Bob's alerts</span></div>
+      </div>
+    </div>
+    <div class="link o"><span class="arrow">▼</span> everyone signs in through Auth0 <span class="arrow">▼</span></div>
+    <div class="layer l-auth0">
+      <h3>2 · Auth0 · identity and access</h3>
+      <p>Who you are, what you agreed to, and when we must ask you again</p>
+      <div class="items">
+        <div class="item"><b>Universal Login</b><span>Passkeys, passwordless, social</span></div>
+        <div class="item"><b>Agent consent</b><span>Names the agent and what it may do</span></div>
+        <div class="item"><b>Purchase approval</b><span>Push notification and biometrics</span></div>
+        <div class="item"><b>Forms</b><span>Railcard and accessibility details</span></div>
+        <div class="item"><b>Universal Portal</b><span>Traveller profile page (preview)</span></div>
+        <div class="item"><b>User profile</b><span>One per traveller, with their details</span></div>
+      </div>
+    </div>
+    <div class="link"><span class="arrow">▼</span> trusted requests only <span class="arrow">▼</span></div>
+    <div class="layer l-app">
+      <h3>3 · The rail ticketing app</h3>
+      <p>One application serving the agents, the website and the mobile app</p>
+      <div class="items">
+        <div class="item"><b>Agent connector</b><span>The doorway for ChatGPT, Claude and Poppy</span></div>
+        <div class="item"><b>Web and mobile app</b><span>Search, book, profile</span></div>
+        <div class="item"><b>Guardrails</b><span>Permissions, spending limits, approval, activity log</span></div>
+        <div class="item"><b>Fares and journeys</b><span>Best price, bundles, alternatives</span></div>
+        <div class="item"><b>Personalisation</b><span>Railcard reminders, "why am I seeing this?"</span></div>
+        <div class="item sim"><b>Assistance service</b><span>Alerts station staff (simulated)</span></div>
+      </div>
+    </div>
+    <div class="link"><span class="arrow">▼</span> reads and sends <span class="arrow">▼</span></div>
+    <div class="two">
+      <div class="layer l-data">
+        <h3>4 · Data</h3>
+        <p>Real where possible, clearly labelled where not</p>
+        <div class="items">
+          <div class="item"><b>Rail Data Marketplace</b><span>Real stations and timetables</span></div>
+          <div class="item"><b>Database</b><span>Bookings, approvals, history</span></div>
+          <div class="item sim"><b>Simulated services</b><span>Fares, lifts, payments</span></div>
+        </div>
+      </div>
+      <div class="layer l-notify">
+        <h3>5 · Notifications</h3>
+        <p>Reminders and alerts</p>
+        <div class="items">
+          <div class="item"><b>In the app</b><span>Notification centre</span></div>
+          <div class="item"><b>Push</b><span>On installed phones</span></div>
+          <div class="item"><b>Email</b><span>Receipts and reminders</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="legend">
+    <span><i style="border-color:#94a3b8;background:#f1f3f9"></i>People and agents</span>
+    <span><i style="border-color:var(--orange);background:var(--orange-soft)"></i>Auth0</span>
+    <span><i style="border-color:var(--navy);background:#fff"></i>Rail app</span>
+    <span><i style="border-color:#c6d8fb;background:#eef4ff"></i>Data</span>
+    <span><i style="border-color:#c4e5cf;background:#eef8f1"></i>Notifications</span>
+    <span><i style="border-color:#aab3c5;border-style:dashed;background:#fff"></i>Simulated</span>
+  </div>
+</section>
+
+<section id="protect">
+  <div class="eyebrow">The key idea</div>
+  <h2>How an AI agent is kept on a leash</h2>
+  <p class="lede">An agent can search and compare by itself. The moment it needs personal data or money, Auth0 brings the traveller back in. These controls are enforced by the server, not by asking the AI nicely.</p>
+  <div class="grid g4 steps4">
+    <div class="card"><h3>Identify</h3><p>The agent introduces itself and the traveller sees its name when they sign in. No shared passwords: the agent never sees one.</p></div>
+    <div class="card"><h3>Consent</h3><p>The traveller chooses exactly what the agent may do, such as read the profile or make bookings.</p></div>
+    <div class="card"><h3>Approve</h3><p>Any purchase pauses until the traveller approves on their phone with a push notification and biometrics.</p></div>
+    <div class="card"><h3>Control</h3><p>Spending limits apply, every action is logged, and the traveller can switch an agent off in one click.</p></div>
+  </div>
+</section>
+
+<!-- ALICE -->
+<section id="alice">
+  <div class="journey-head"><div class="avatar" style="--c: var(--violet); background: var(--violet)">A</div>
+    <div><div class="eyebrow" style="margin:0">Journey 1 · Agent</div><h2>Alice plans a weekend away with ChatGPT</h2><p>Covers: agent protection, Railcard reminders, best fare, approval before buying</p></div></div>
+  <ol class="timeline" style="--c: var(--violet)">
+    <li><div class="dot">1</div><div class="tcard"><span class="badge">Alice</span><h4>Adds the rail connector to ChatGPT</h4><p>She pastes the service's address into ChatGPT. That is all the setup.</p></div></li>
+    <li><div class="dot">2</div><div class="tcard"><span class="badge">Agent</span><h4>"Find me trains to Edinburgh for 14–16 March"</h4><p>Browsing needs no sign-in, so the agent can search real stations and timetables straight away.</p></div></li>
+    <li class="auth0"><div class="dot">3</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Alice signs in and chooses what to share</h4><p>The agent needs her profile, so Alice signs in with a passkey. A consent screen names the agent and lists what it can do.</p><div class="moment"><b>Auth0 moment:</b> the agent never sees Alice's password and only gets the permissions she granted.</div></div></li>
+    <li><div class="dot">4</div><div class="tcard"><span class="badge">App</span><h4>A helpful nudge about her Railcard</h4><p>The agent mentions her 16–25 Railcard expires in 12 days and suggests the next Railcard to keep her saving.</p></div></li>
+    <li><div class="dot">5</div><div class="tcard"><span class="badge">App</span><h4>Best price, one bundle</h4><p>The app finds the cheapest combination of fares, suggests a slightly earlier train, and adds a tram ticket in one total.</p></div></li>
+    <li class="auth0"><div class="dot">6</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Alice approves the purchase on her phone</h4><p>The agent asks to book. The service replies "waiting for approval". Alice gets a push, confirms with her face or fingerprint, and the ticket is issued.</p><div class="moment"><b>Auth0 moment:</b> an AI can't spend money unattended. The check happens on the server, not in a prompt.</div></div></li>
+    <li class="auth0"><div class="dot">7</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Alice stays in control</h4><p>She sees every action the agent took, a purchase over her limit is refused, and she can disconnect the agent whenever she likes.</p></div></li>
+  </ol>
+</section>
+
+<!-- BOB -->
+<section id="bob">
+  <div class="journey-head"><div class="avatar" style="background: var(--teal)">B</div>
+    <div><div class="eyebrow" style="margin:0">Journey 2 · Website</div><h2>Bob books and staff are told automatically</h2><p>Covers: accessibility, profile-driven automation, disruption, roles for staff</p></div></div>
+  <ol class="timeline" style="--c: var(--teal)">
+    <li class="auth0"><div class="dot">1</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Bob signs in with a passkey</h4><p>No password to remember. His profile already holds his accessibility needs and his consent to share them with station staff.</p></div></li>
+    <li><div class="dot">2</div><div class="tcard"><span class="badge">App</span><h4>His usual journey is waiting on the home page</h4><p>Weekly route, lift status at each station and one-tap rebooking. A "Why am I seeing this?" panel shows what profile data was used.</p></div></li>
+    <li><div class="dot">3</div><div class="tcard"><span class="badge">App</span><h4>He books the trip</h4><p>An accessible website with adjustable text size and contrast.</p></div></li>
+    <li class="auth0"><div class="dot">4</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Assistance is requested automatically</h4><p>Because his saved profile says he needs a ramp and a wheelchair space, the request is created the moment he books. No phone call, no form to fill in again.</p><div class="moment"><b>Auth0 moment:</b> the traveller's own data, shared with their consent, removes a manual step for everyone.</div></div></li>
+    <li><div class="dot">5</div><div class="tcard"><span class="badge staff">Staff</span><h4>Station staff acknowledge and meet him</h4><p>A card appears on the staff screen: "Wheelchair user, 09:14, ramp needed, Platform 3". A colleague accepts it and Bob sees who is meeting him.</p></div></li>
+    <li><div class="dot">6</div><div class="tcard"><span class="badge sys">Disruption</span><h4>A lift breaks down</h4><p>Bob is notified straight away with a step-free alternative. Staff at the affected stations are re-alerted.</p></div></li>
+    <li><div class="dot">7</div><div class="tcard"><span class="badge sys">System</span><h4>Plans change, and so do the delays</h4><p>His meeting ends early, so he moves to an earlier train and assistance is re-booked. If a train is late, the compensation claim is created for him.</p></div></li>
+  </ol>
+</section>
+
+<!-- CARL -->
+<section id="carl">
+  <div class="journey-head"><div class="avatar" style="background: var(--blue)">C</div>
+    <div><div class="eyebrow" style="margin:0">Journey 3 · Mobile</div><h2>Carl takes a day trip to Stonehenge</h2><p>Covers: low-friction sign-up, location-aware offers, bundles, guest to member</p></div></div>
+  <ol class="timeline" style="--c: var(--blue)">
+    <li><div class="dot">1</div><div class="tcard"><span class="badge">Carl</span><h4>Adds the app to his phone</h4><p>It installs straight from the browser, with no app store.</p></div></li>
+    <li class="auth0"><div class="dot">2</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Signs up with almost no effort</h4><p>An email code or Google, or just continue as a guest. No password to invent while on holiday.</p></div></li>
+    <li><div class="dot">3</div><div class="tcard"><span class="badge">App</span><h4>Sees ideas near him</h4><p>With his permission, the home screen suggests a Stonehenge day trip from London Waterloo.</p></div></li>
+    <li><div class="dot">4</div><div class="tcard"><span class="badge">App</span><h4>One ticket for the whole day</h4><p>Train, connecting bus and entry in a single price, plus a saving if he travels with a companion.</p></div></li>
+    <li><div class="dot">5</div><div class="tcard"><span class="badge">App</span><h4>Pays with a phone wallet and gets a QR ticket</h4><p>A push notification shows the platform on the day, and a receipt arrives by email.</p></div></li>
+    <li class="auth0"><div class="dot">6</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Carl's guest session becomes an account</h4><p>After the trip he is invited to save his details. One short form turns the guest into a member without losing his bookings.</p><div class="moment"><b>Auth0 moment:</b> sign-up is delayed until it earns its keep, so nobody is put off at the start.</div></div></li>
+  </ol>
+</section>
+
+<section id="data">
+  <div class="eyebrow">Being upfront</div>
+  <h2>What is real and what is simulated</h2>
+  <p class="lede">The demo uses genuine rail data where it is available. Anything else is simulated and labelled as such on screen.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Area</th><th>Status</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Sign-in, consent, approvals, profiles</td><td class="real">Real Auth0</td><td>Running on a dedicated Auth0 tenant.</td></tr>
+      <tr><td>Stations and accessibility information</td><td class="real">Real data</td><td>From the Rail Data Marketplace.</td></tr>
+      <tr><td>Train timetables</td><td class="real">Real data</td><td>Real services from published timetable files.</td></tr>
+      <tr><td>Fares, live lift status, tour prices</td><td class="simd">Simulated</td><td>Realistic rules, illustrative prices.</td></tr>
+      <tr><td>Station staff assistance system, payments, wallet</td><td class="simd">Simulated</td><td>Modelled on how the real systems work.</td></tr>
+      <tr><td>Travellers</td><td class="simd">Synthetic</td><td>Alice, Bob and Carl are fictional.</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="cta">
+    <h2>What this demonstrates</h2>
+    <p>Agentic commerce needs more than a clever assistant. It needs a trusted way to know who is asking, what they agreed to, and when a human must say yes. That is the job Auth0 does here, and the same pattern applies to any retailer opening up to AI agents.</p>
+  </div>
+</section>
+
+</div></main>
+
+<footer>
+  Illustrative demo material. Fares, live lift status, assistance services, wallet payments and attraction catalogues are simulated. Some Auth0 capabilities shown (agent protocols such as Poppy, Universal Portals) are in beta or preview. All travellers are synthetic.
+</footer>
+</body>
+</html>
