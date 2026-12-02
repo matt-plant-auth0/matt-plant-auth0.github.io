@@ -218,7 +218,7 @@
         <div class="item"><b>Agent consent</b><span>Names the agent and what it may do</span></div>
         <div class="item"><b>Purchase approval</b><span>Push notification and biometrics</span></div>
         <div class="item"><b>Forms</b><span>Railcard and accessibility details</span></div>
-        <div class="item"><b>Universal Portal</b><span>Traveller profile page (preview)</span></div>
+        <div class="item"><b>Universal Portal</b><span>Traveller profile page</span></div>
         <div class="item"><b>User profile</b><span>One per traveller, with their details</span></div>
       </div>
     </div>
@@ -241,7 +241,7 @@
         <h3>4 · Data</h3>
         <p>Real where possible, clearly labelled where not</p>
         <div class="items">
-          <div class="item"><b>Rail Data Marketplace</b><span>Real stations and timetables</span></div>
+          <div class="item"><b>Rail Data Marketplace</b><span>Real stations and timetables (data availability dependent)</span></div>
           <div class="item"><b>Database</b><span>Bookings, approvals, history</span></div>
           <div class="item sim"><b>Simulated services</b><span>Fares, lifts, payments</span></div>
         </div>
@@ -284,12 +284,12 @@
   <div class="journey-head"><div class="avatar" style="--c: var(--violet); background: var(--violet)">A</div>
     <div><div class="eyebrow" style="margin:0">Journey 1 · Agent</div><h2>Alice plans a weekend away with ChatGPT</h2><p>Covers: agent protection, Railcard reminders, best fare, approval before buying</p></div></div>
   <ol class="timeline" style="--c: var(--violet)">
-    <li><div class="dot">1</div><div class="tcard"><span class="badge">Alice</span><h4>Adds the rail connector to ChatGPT</h4><p>She pastes the service's address into ChatGPT. That is all the setup.</p></div></li>
+    <li><div class="dot">1</div><div class="tcard"><span class="badge">Alice</span><h4>Adds the rail connector to ChatGPT</h4><p>She pastes the service's address into ChatGPT. That is all the setup (in the demo this will be a custom MCP server plugin with slightly more detup)</p></div></li>
     <li><div class="dot">2</div><div class="tcard"><span class="badge">Agent</span><h4>"Find me trains to Edinburgh for 14–16 March"</h4><p>Browsing needs no sign-in, so the agent can search real stations and timetables straight away.</p></div></li>
     <li class="auth0"><div class="dot">3</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Alice signs in and chooses what to share</h4><p>The agent needs her profile, so Alice signs in with a passkey. A consent screen names the agent and lists what it can do.</p><div class="moment"><b>Auth0 moment:</b> the agent never sees Alice's password and only gets the permissions she granted.</div></div></li>
     <li><div class="dot">4</div><div class="tcard"><span class="badge">App</span><h4>A helpful nudge about her Railcard</h4><p>The agent mentions her 16–25 Railcard expires in 12 days and suggests the next Railcard to keep her saving.</p></div></li>
     <li><div class="dot">5</div><div class="tcard"><span class="badge">App</span><h4>Best price, one bundle</h4><p>The app finds the cheapest combination of fares, suggests a slightly earlier train, and adds a tram ticket in one total.</p></div></li>
-    <li class="auth0"><div class="dot">6</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Alice approves the purchase on her phone</h4><p>The agent asks to book. The service replies "waiting for approval". Alice gets a push, confirms with her face or fingerprint, and the ticket is issued.</p><div class="moment"><b>Auth0 moment:</b> an AI can't spend money unattended. The check happens on the server, not in a prompt.</div></div></li>
+    <li class="auth0"><div class="dot">6</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Alice approves the purchase on her phone</h4><p>The agent asks to book. The service replies "waiting for approval". Alice gets a push/email, confirms with her face or fingerprint, and the ticket is issued.</p><div class="moment"><b>Auth0 moment:</b> an AI can't spend money unattended. The check happens on the server, not in a prompt.</div></div></li>
     <li class="auth0"><div class="dot">7</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Alice stays in control</h4><p>She sees every action the agent took, a purchase over her limit is refused, and she can disconnect the agent whenever she likes.</p></div></li>
   </ol>
 </section>
@@ -299,7 +299,7 @@
   <div class="journey-head"><div class="avatar" style="background: var(--teal)">B</div>
     <div><div class="eyebrow" style="margin:0">Journey 2 · Website</div><h2>Bob books and staff are told automatically</h2><p>Covers: accessibility, profile-driven automation, disruption, roles for staff</p></div></div>
   <ol class="timeline" style="--c: var(--teal)">
-    <li class="auth0"><div class="dot">1</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Bob signs in with a passkey</h4><p>No password to remember. His profile already holds his accessibility needs and his consent to share them with station staff.</p></div></li>
+    <li class="auth0"><div class="dot">1</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Bob signs in with a passkey</h4><p>No password to remember. His profile already holds his accessibility needs and his consent to share them with station staff, having been capture by Auth0 Forms during sign-up.</p></div></li>
     <li><div class="dot">2</div><div class="tcard"><span class="badge">App</span><h4>His usual journey is waiting on the home page</h4><p>Weekly route, lift status at each station and one-tap rebooking. A "Why am I seeing this?" panel shows what profile data was used.</p></div></li>
     <li><div class="dot">3</div><div class="tcard"><span class="badge">App</span><h4>He books the trip</h4><p>An accessible website with adjustable text size and contrast.</p></div></li>
     <li class="auth0"><div class="dot">4</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Assistance is requested automatically</h4><p>Because his saved profile says he needs a ramp and a wheelchair space, the request is created the moment he books. No phone call, no form to fill in again.</p><div class="moment"><b>Auth0 moment:</b> the traveller's own data, shared with their consent, removes a manual step for everyone.</div></div></li>
@@ -314,10 +314,10 @@
   <div class="journey-head"><div class="avatar" style="background: var(--blue)">C</div>
     <div><div class="eyebrow" style="margin:0">Journey 3 · Mobile</div><h2>Carl takes a day trip to Stonehenge</h2><p>Covers: low-friction sign-up, location-aware offers, bundles, guest to member</p></div></div>
   <ol class="timeline" style="--c: var(--blue)">
-    <li><div class="dot">1</div><div class="tcard"><span class="badge">Carl</span><h4>Adds the app to his phone</h4><p>It installs straight from the browser, with no app store.</p></div></li>
+    <li><div class="dot">1</div><div class="tcard"><span class="badge">Carl</span><h4>Opens site on his phone</h4><p>Mobile first design means app displays perfectly regardless of device.</p></div></li>
     <li class="auth0"><div class="dot">2</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Signs up with almost no effort</h4><p>An email code or Google, or just continue as a guest. No password to invent while on holiday.</p></div></li>
     <li><div class="dot">3</div><div class="tcard"><span class="badge">App</span><h4>Sees ideas near him</h4><p>With his permission, the home screen suggests a Stonehenge day trip from London Waterloo.</p></div></li>
-    <li><div class="dot">4</div><div class="tcard"><span class="badge">App</span><h4>One ticket for the whole day</h4><p>Train, connecting bus and entry in a single price, plus a saving if he travels with a companion.</p></div></li>
+    <li><div class="dot">4</div><div class="tcard"><span class="badge">App</span><h4>3 tickets; 1 transaction for the whole day</h4><p>Train, connecting bus and entry in a single price (with automatic discounts), plus a saving if he travels with a companion.</p></div></li>
     <li><div class="dot">5</div><div class="tcard"><span class="badge">App</span><h4>Pays with a phone wallet and gets a QR ticket</h4><p>A push notification shows the platform on the day, and a receipt arrives by email.</p></div></li>
     <li class="auth0"><div class="dot">6</div><div class="tcard"><span class="badge a0">Auth0</span><h4>Carl's guest session becomes an account</h4><p>After the trip he is invited to save his details. One short form turns the guest into a member without losing his bookings.</p><div class="moment"><b>Auth0 moment:</b> sign-up is delayed until it earns its keep, so nobody is put off at the start.</div></div></li>
   </ol>
