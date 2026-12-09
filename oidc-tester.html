@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OIDC Flow Tester</title>
+<style>
+  :root {
+    --ink: #1a1a1a;
+    --muted: #55535a;
+    --line: #e6e3ee;
+    --accent: #8a2be2;
+    --accent-soft: #f1e8fd;
+    --bg: #ffffff;
+    --card: #ffffff;
+    --err: #b42318;
+    --ok: #067647;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(1200px 420px at 50% -80px, #eadcfb 0%, rgba(234,220,251,0) 70%),
+      var(--bg);
+    background-repeat: no-repeat;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+  header {
+    display: flex; align-items: center; gap: 28px;
+    padding: 18px 40px; border-bottom: 1px solid var(--line);
+    background: rgba(255,255,255,.7); backdrop-filter: blur(6px);
+  }
+  header .logo { display: flex; align-items: center; }
+  header .logo svg { height: 28px; width: auto; }
+  header .title { font-size: 18px; color: var(--muted); }
+  header .spacer { flex: 1; }
+  .pill {
+    font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
+    border-radius: 999px; padding: 10px 22px; border: 1px solid var(--ink);
+    background: var(--ink); color: #fff; transition: opacity .15s, background .15s;
+  }
+  .pill:hover { opacity: .85; }
+  .pill.ghost { background: #fff; color: var(--ink); border-color: #cfcad9; }
+  .pill.ghost:hover { background: #f6f3fb; opacity: 1; }
+  .pill.small { padding: 6px 14px; font-size: 13px; }
+  main { max-width: 920px; margin: 0 auto; padding: 36px 24px 80px; }
+  .crumbs { font-size: 14px; color: var(--muted); margin-bottom: 10px; }
+  h1 { font-size: 40px; line-height: 1.15; margin: 0 0 10px; letter-spacing: -.01em; }
+  .lead { font-size: 18px; color: var(--muted); margin: 0 0 32px; max-width: 680px; }
+  h2 { font-size: 24px; margin: 40px 0 14px; letter-spacing: -.005em; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 20px;
+    padding: 24px; box-shadow: 0 1px 2px rgba(30,10,60,.04);
+  }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
+  .full { grid-column: 1 / -1; }
+  label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  label .opt { font-weight: 400; color: var(--muted); }
+  input[type=text], input[type=password], select {
+    width: 100%; font: inherit; font-size: 15px; padding: 10px 14px; color: var(--ink);
+    border: 1px solid #d6d1e2; border-radius: 12px; background: #fff; outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .hint { font-size: 13px; color: var(--muted); margin-top: 5px; }
+  .hint code, code { background: #f4f1f9; padding: 1px 6px; border-radius: 6px; font-size: .92em; }
+  .kv { display: grid; grid-template-columns: 1fr 1fr 130px 40px; gap: 10px; margin-bottom: 10px; align-items: center; }
+  .kv .x {
+    width: 36px; height: 36px; border-radius: 50%; border: 1px solid #d6d1e2; background: #fff;
+    cursor: pointer; font-size: 18px; line-height: 1; color: var(--muted);
+  }
+  .kv .x:hover { background: #f6f3fb; }
+  .actions { display: flex; gap: 12px; margin-top: 22px; flex-wrap: wrap; align-items: center; }
+  .preview {
+    margin-top: 18px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+    background: #faf8fd; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
+    word-break: break-all; color: #3b3647;
+  }
+  .preview b { color: var(--accent); font-weight: 600; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+  .badge.ok { background: #e7f6ee; color: var(--ok); }
+  .badge.err { background: #fdecea; color: var(--err); }
+  pre {
+    margin: 0; background: #faf8fd; border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 16px; overflow: auto; font-size: 12.5px; line-height: 1.55;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all;
+  }
+  .result-block { margin-bottom: 18px; }
+  .result-block h3 { font-size: 15px; margin: 0 0 8px; display: flex; gap: 10px; align-items: center; }
+  .notice { font-size: 14px; padding: 12px 16px; border-radius: 12px; margin-bottom: 16px; }
+  .notice.err { background: #fdecea; color: var(--err); border: 1px solid #f5c6c0; }
+  .notice.ok { background: #e7f6ee; color: var(--ok); border: 1px solid #bfe5d0; }
+  .hidden { display: none; }
+  @media (max-width: 680px) {
+    .grid { grid-template-columns: 1fr; }
+    .kv { grid-template-columns: 1fr 1fr; }
+    header { padding: 14px 20px; }
+    h1 { font-size: 30px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo" aria-label="auth0"><svg width="83" height="24" viewBox="0 0 83 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M26.3353 15.0732C26.3353 12.4936 28.4779 11.519 31.175 11.519H33.7959C33.9871 11.519 34.0829 11.4233 34.0829 11.2323V10.8311C34.0829 9.43613 33.0309 8.76737 31.4812 8.76737C30.276 8.76737 29.4535 9.16888 29.0133 10.0287C28.8603 10.3345 28.7262 10.449 28.4012 10.449H27.2726C26.9093 10.449 26.7369 10.258 26.7369 9.97127C26.7369 9.83733 26.7752 9.6463 26.9281 9.32164C27.6551 7.81222 29.0707 6.83762 31.7107 6.83762C34.6566 6.83762 36.3975 8.13719 36.3975 10.9841V15.704C36.3975 16.1818 36.5696 16.2966 36.9713 16.2966H36.9904C37.3729 16.2966 37.5641 16.4876 37.5641 16.8697V17.8251C37.5641 18.2072 37.3729 18.3982 36.9904 18.3982H36.3209C35.2303 18.3982 34.6758 18.1115 34.3313 17.3662C34.2738 17.2323 34.2355 17.1943 34.1592 17.1943C34.0829 17.1943 34.0251 17.2326 33.8722 17.3662C33.0114 18.1307 31.94 18.5319 30.5052 18.5319C28.3243 18.5319 26.3353 17.519 26.3353 15.0732ZM34.0829 13.7737V13.5826C34.0829 13.3916 33.9871 13.2959 33.7959 13.2959H30.9263C29.5873 13.2959 28.6499 13.7928 28.6499 14.9776C28.6499 16.1623 29.6065 16.6592 30.7542 16.6592C32.5335 16.6592 34.0829 15.5507 34.0829 13.7737Z" fill="#232220" /><path d="M38.5209 13.4063V7.53993C38.5209 7.15787 38.7121 6.96684 39.0946 6.96684H40.2615C40.644 6.96684 40.8352 7.15787 40.8352 7.53993V13.1962C40.8352 15.0306 41.5047 16.3872 43.4178 16.3872C45.4457 16.3872 46.4019 14.7821 46.4019 12.9286V7.53961C46.4019 7.15755 46.5932 6.96652 46.9756 6.96652H48.1426C48.525 6.96652 48.7163 7.15755 48.7163 7.53961V17.8204C48.7163 18.2025 48.525 18.3935 48.1426 18.3935H47.0906C46.7461 18.3935 46.5549 18.2216 46.4974 17.8775L46.4016 17.3615C46.3825 17.2467 46.325 17.1896 46.2295 17.1896C46.1532 17.1896 46.0958 17.2279 46.0003 17.3235C45.2159 18.0306 44.2593 18.5274 42.8437 18.5274C39.8404 18.5274 38.5209 16.3681 38.5209 13.4063Z" fill="#232220" /><path d="M50.8602 15.282V3.70192C50.8602 3.31986 51.0514 3.12883 51.4339 3.12883H52.6008C52.9833 3.12883 53.1745 3.31986 53.1745 3.70192V6.68281C53.1745 6.87384 53.2703 6.96951 53.4615 6.96951H56.8477C57.2301 6.96951 57.4214 7.16054 57.4214 7.5426V8.49806C57.4214 8.88012 57.2301 9.07146 56.8477 9.07146H53.4615C53.2703 9.07146 53.1745 9.16714 53.1745 9.35817V15.0718C53.1745 15.9125 53.557 16.2948 54.4177 16.2948H57.0769C57.4594 16.2948 57.6506 16.4859 57.6506 16.8679V17.8234C57.6506 18.2055 57.4594 18.3965 57.0769 18.3965H54.3031C51.9118 18.3965 50.8602 17.4413 50.8602 15.282Z" fill="#232220" /><path d="M59.2395 17.8234V3.70192C59.2395 3.31986 59.4307 3.12883 59.8132 3.12883H60.9801C61.3626 3.12883 61.5538 3.31986 61.5538 3.70192V8.15427C61.5538 8.26908 61.6302 8.3453 61.7259 8.3453C61.7834 8.3453 61.8406 8.32617 62.013 8.1734C62.8545 7.40897 63.7727 6.83588 65.3224 6.83588C68.3066 6.83588 69.6459 8.93784 69.6459 12.0335V17.8237C69.6459 18.2058 69.4547 18.3968 69.0722 18.3968H67.9053C67.5228 18.3968 67.3316 18.2058 67.3316 17.8237V12.1483C67.3316 10.371 66.6429 8.97611 64.7682 8.97611C62.7594 8.97611 61.5545 10.6003 61.5545 12.8936V17.8237C61.5545 18.2058 61.3632 18.3968 60.9808 18.3968H59.8138C59.4314 18.3968 59.2395 18.2055 59.2395 17.8234Z" fill="#232220" /><path d="M71.0993 10.7715C71.0993 5.59299 73.1078 2.99417 76.7043 2.99417C80.3008 2.99417 82.309 5.59299 82.309 10.7715C82.309 15.95 80.3005 18.5297 76.7043 18.5297C73.1081 18.5297 71.0993 15.9309 71.0993 10.7715ZM73.9114 12.5105L78.981 6.89256C79.0576 6.79689 79.0956 6.7398 79.0956 6.60586C79.0956 6.51019 79.0765 6.39569 78.9427 6.22348C78.4261 5.59299 77.6995 5.13439 76.7046 5.13439C74.6004 5.13439 73.4143 7.04532 73.4143 10.7906C73.4143 11.3255 73.4334 11.8035 73.5101 12.4531C73.5292 12.5679 73.5864 12.6442 73.6822 12.6442C73.7396 12.6442 73.8159 12.625 73.9114 12.5105ZM79.9947 10.7332C79.9947 10.1981 79.9755 9.72037 79.8989 9.07074C79.8797 8.95593 79.8226 8.87971 79.7268 8.87971C79.6693 8.87971 79.5927 8.89884 79.4973 9.01365L74.4276 14.6316C74.3513 14.7273 74.313 14.7844 74.313 14.9183C74.313 15.014 74.3322 15.1285 74.466 15.3004C74.9825 15.9309 75.7092 16.3895 76.7043 16.3895C78.8086 16.3895 79.9947 14.4785 79.9947 10.7332Z" fill="#232220" /><path d="M1.26834 10.2499C5.20746 9.60217 8.29463 6.51809 8.94341 2.58331L9.259 0.669875C9.31961 0.299735 9.01532 -0.0268029 8.64069 0.00174179C5.64144 0.23355 2.81491 1.2254 1.2539 1.86467C0.495844 2.17553 0 2.91142 0 3.73043V9.77877C0 10.1345 0.31842 10.4052 0.670128 10.3475L1.26834 10.2499Z" fill="#232220" /><path d="M10.8431 2.58304C11.4915 6.51782 14.579 9.60158 18.5181 10.2496L19.1163 10.3475C19.4681 10.4052 19.7865 10.1345 19.7865 9.77881V3.73047C19.7865 2.91115 19.2906 2.17557 18.5326 1.86472C16.9716 1.22419 14.1438 0.233592 11.1458 0.00178354C10.7712 -0.0270748 10.4656 0.298523 10.5275 0.669918L10.8431 2.58304Z" fill="#232220" /><path d="M18.5182 12.1463C14.5791 12.794 11.4919 15.8781 10.8431 19.8129L10.4497 23.5475C10.4136 23.8844 10.7885 24.1219 11.0708 23.9333C11.0736 23.9318 11.0752 23.9305 11.078 23.929C13.5485 22.2646 19.1839 17.9079 19.7416 12.4659C19.769 12.198 19.5313 11.9794 19.2659 12.0224L18.5192 12.1447L18.5182 12.1463Z" fill="#232220" /><path d="M8.94451 19.8092C8.29605 15.8744 5.20857 12.7906 1.26945 12.1426L0.466486 12.0102C0.230026 11.9713 0.018374 12.167 0.0412978 12.406C0.570115 17.8785 6.28347 22.2624 8.77557 23.9296C9.0337 24.1009 9.37504 23.8951 9.34207 23.5871L8.94451 19.8092Z" fill="#232220" /></svg></div>
+  <span class="title">OIDC Flow Tester</span>
+  <span class="spacer"></span>
+  <button class="pill ghost small" id="resetBtn" type="button">Reset</button>
+</header>
+
+<main>
+  <div class="crumbs">Dev Tools &nbsp;›&nbsp; OIDC Flow Tester</div>
+  <h1>Authorization Code Flow with PKCE</h1>
+  <p class="lead">Test an OIDC login against any identity provider. The <code>state</code>, <code>nonce</code>, and PKCE <code>code_verifier</code>/<code>code_challenge</code> are generated for you.</p>
+
+  <div id="callbackArea"></div>
+
+  <div class="card">
+    <div class="grid">
+      <div class="full">
+        <label for="domain">IDP domain / issuer</label>
+        <input type="text" id="domain" placeholder="your-tenant.us.auth0.com" autocomplete="off" spellcheck="false">
+        <div class="hint">Endpoints are discovered from <code>/.well-known/openid-configuration</code>. Falls back to Auth0-style <code>/authorize</code> and <code>/oauth/token</code>.</div>
+      </div>
+      <div>
+        <label for="clientId">Client ID</label>
+        <input type="text" id="clientId" autocomplete="off" spellcheck="false">
+      </div>
+      <div>
+        <label for="clientSecret">Client secret <span class="opt">(optional)</span></label>
+        <input type="password" id="clientSecret" autocomplete="off">
+        <div class="hint">Leave empty for public clients. Sent as <code>client_secret</code> in the token request.</div>
+      </div>
+      <div class="full">
+        <label for="redirectUri">Redirect URI</label>
+        <input type="text" id="redirectUri" autocomplete="off" spellcheck="false">
+        <div class="hint">Must be registered as an allowed callback URL on the client.</div>
+      </div>
+      <div class="full">
+        <label for="scope">Scope</label>
+        <input type="text" id="scope" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+
+    <h2 style="font-size:18px;margin-top:28px">Custom parameters</h2>
+    <div id="kvRows"></div>
+    <button class="pill ghost small" id="addParam" type="button">+ Add parameter</button>
+    <div class="hint" style="margin-top:8px">E.g. <code>audience</code>, <code>prompt</code>, <code>organization</code>, <code>login_hint</code>, <code>connection</code>. Choose where each is sent.</div>
+
+    <div class="preview" id="preview"></div>
+
+    <div class="actions">
+      <button class="pill" id="goBtn" type="button">Start login</button>
+      <button class="pill ghost" id="copyBtn" type="button">Copy authorize URL</button>
+      <span class="hint" id="status"></span>
+    </div>
+  </div>
+
+  <div id="results"></div>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const LS = 'oidc-tester-config';
+  const SS = 'oidc-tester-session';
+  const fields = ['domain', 'clientId', 'clientSecret', 'redirectUri', 'scope'];
+  const defaultRedirect = location.origin + location.pathname;
+
+  // ---------- helpers ----------
+  const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const rand = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+  const sha256 = async s => b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+  const decodeJwtPart = p => {
+    const s = p.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(s + '='.repeat((4 - s.length % 4) % 4));
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+  };
+  const el = (tag, props = {}, ...kids) => {
+    const e = Object.assign(document.createElement(tag), props);
+    kids.forEach(k => e.append(k));
+    return e;
+  };
+  const issuerBase = d => {
+    d = d.trim().replace(/\/+$/, '');
+    return /^https?:\/\//i.test(d) ? d : 'https://' + d;
+  };
+
+  // ---------- config persistence ----------
+  function addRow(k = '', v = '', where = 'authorize') {
+    const row = el('div', { className: 'kv' });
+    const key = el('input', { type: 'text', placeholder: 'key', value: k, spellcheck: false });
+    const val = el('input', { type: 'text', placeholder: 'value', value: v, spellcheck: false });
+    const sel = el('select');
+    [['authorize', 'Authorize'], ['token', 'Token'], ['both', 'Both']].forEach(([o, t]) =>
+      sel.append(el('option', { value: o, textContent: t, selected: o === where })));
+    const x = el('button', { type: 'button', className: 'x', textContent: '×', title: 'Remove' });
+    x.onclick = () => { row.remove(); save(); renderPreview(); };
+    [key, val, sel].forEach(i => i.addEventListener('input', () => { save(); renderPreview(); }));
+    row.append(key, val, sel, x);
+    $('kvRows').append(row);
+  }
+  const getRows = () => [...$('kvRows').querySelectorAll('.kv')].map(r => {
+    const [k, v, s] = r.querySelectorAll('input, select');
+    return { key: k.value.trim(), value: v.value, where: s.value };
+  }).filter(r => r.key);
+
+  function save() {
+    const cfg = Object.fromEntries(fields.map(f => [f, $(f).value]));
+    cfg.params = getRows();
+    localStorage.setItem(LS, JSON.stringify(cfg));
+  }
+  function load() {
+    let cfg = {};
+    try { cfg = JSON.parse(localStorage.getItem(LS)) || {}; } catch {}
+    fields.forEach(f => $(f).value = cfg[f] ?? '');
+    if (!$('redirectUri').value) $('redirectUri').value = defaultRedirect;
+    if (!$('scope').value) $('scope').value = 'openid profile email';
+    (cfg.params?.length ? cfg.params : [{ key: '', value: '', where: 'authorize' }])
+      .forEach(p => addRow(p.key, p.value, p.where));
+  }
+
+  // ---------- authorize URL ----------
+  function buildAuthorizeParams(authEndpoint, extra) {
+    const p = new URLSearchParams({
+      response_type: 'code',
+      client_id: $('clientId').value.trim(),
+      redirect_uri: $('redirectUri').value.trim(),
+      scope: $('scope').value.trim(),
+      ...extra
+    });
+    getRows().filter(r => r.where !== 'token').forEach(r => p.set(r.key, r.value));
+    return `${authEndpoint}?${p}`;
+  }
+  function renderPreview() {
+    const d = $('domain').value.trim();
+    const box = $('preview');
+    box.textContent = '';
+    if (!d) { box.textContent = 'Enter an IDP domain to preview the authorize request.'; return; }
+    const base = issuerBase(d) + '/authorize';
+    const url = buildAuthorizeParams(base, {
+      state: '‹generated›', nonce: '‹generated›',
+      code_challenge: '‹generated›', code_challenge_method: 'S256'
+    });
+    const [path, qs] = url.split('?');
+    box.style.whiteSpace = 'pre-wrap';
+    box.append(el('b', { textContent: 'GET ' }),
+      path + '?\n' + qs.split('&').map(kv => '  ' + decodeURIComponent(kv.replace(/\+/g, ' '))).join('\n&'));
+  }
+
+  async function discover(domain) {
+    const base = issuerBase(domain);
+    try {
+      const r = await fetch(base + '/.well-known/openid-configuration');
+      if (!r.ok) throw new Error(r.status);
+      const m = await r.json();
+      return { ...m, _source: 'discovery' };
+    } catch (e) {
+      return {
+        authorization_endpoint: base + '/authorize',
+        token_endpoint: base + '/oauth/token',
+        userinfo_endpoint: base + '/userinfo',
+        issuer: base + '/',
+        _source: 'fallback (discovery failed: ' + e.message + ')'
+      };
+    }
+  }
+
+  async function buildStartUrl() {
+    const meta = await discover($('domain').value);
+    const state = rand(16), nonce = rand(16), verifier = rand(48);
+    const challenge = await sha256(verifier);
+    sessionStorage.setItem(SS, JSON.stringify({
+      state, nonce, verifier, meta,
+      clientId: $('clientId').value.trim(),
+      clientSecret: $('clientSecret').value,
+      redirectUri: $('redirectUri').value.trim(),
+      tokenParams: getRows().filter(r => r.where !== 'authorize')
+    }));
+    const url = buildAuthorizeParams(meta.authorization_endpoint, {
+      state, nonce, code_challenge: challenge, code_challenge_method: 'S256'
+    });
+    return { url, meta, state, nonce, verifier, challenge };
+  }
+
+  function valid() {
+    if (!$('domain').value.trim()) return 'IDP domain is required.';
+    if (!$('clientId').value.trim()) return 'Client ID is required.';
+    if (!$('redirectUri').value.trim()) return 'Redirect URI is required.';
+    return null;
+  }
+
+  // ---------- callback handling ----------
+  const section = (title, badge, body) => {
+    const h = el('h3', {}, title);
+    if (badge) h.append(el('span', { className: 'badge ' + badge[0], textContent: badge[1] }));
+    return el('div', { className: 'result-block' }, h, body);
+  };
+  const json = o => el('pre', { textContent: JSON.stringify(o, null, 2) });
+
+  async function handleCallback() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('code') && !q.has('error')) return;
+    const area = $('callbackArea');
+    const res = $('results');
+    const sess = JSON.parse(sessionStorage.getItem(SS) || 'null');
+    const callbackParams = Object.fromEntries(q);
+    history.replaceState({}, '', location.pathname);
+
+    res.append(el('h2', {}, 'Result'));
+    res.append(section('Callback parameters', null, json(callbackParams)));
+
+    if (q.has('error')) {
+      area.append(el('div', { className: 'notice err', textContent:
+        `Authorization failed: ${q.get('error')}${q.get('error_description') ? ' – ' + q.get('error_description') : ''}` }));
+      return;
+    }
+    if (!sess) {
+      area.append(el('div', { className: 'notice err', textContent: 'No stored session found (verifier/state missing). Start the login from this page in the same tab.' }));
+      return;
+    }
+    const stateOk = q.get('state') === sess.state;
+    res.append(section('State check', stateOk ? ['ok', 'match'] : ['err', 'MISMATCH'],
+      el('pre', { textContent: `sent:     ${sess.state}\nreceived: ${q.get('state')}` })));
+    if (!stateOk) {
+      area.append(el('div', { className: 'notice err', textContent: 'State mismatch – aborting token exchange.' }));
+      return;
+    }
+
+    const body = new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: sess.clientId,
+      code: q.get('code'),
+      redirect_uri: sess.redirectUri,
+      code_verifier: sess.verifier
+    });
+    if (sess.clientSecret) body.set('client_secret', sess.clientSecret);
+    sess.tokenParams.forEach(r => body.set(r.key, r.value));
+
+    const reqView = Object.fromEntries(body);
+    if (reqView.client_secret) reqView.client_secret = '••••••••';
+    res.append(section('Token request', null,
+      el('pre', { textContent: `POST ${sess.meta.token_endpoint}\n\n` + JSON.stringify(reqView, null, 2) })));
+
+    let tokens;
+    try {
+      const r = await fetch(sess.meta.token_endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body
+      });
+      tokens = await r.json();
+      res.append(section('Token response', r.ok ? ['ok', r.status] : ['err', r.status], json(tokens)));
+      if (!r.ok) {
+        area.append(el('div', { className: 'notice err', textContent: `Token exchange failed: ${tokens.error || r.status}` }));
+        return;
+      }
+    } catch (e) {
+      area.append(el('div', { className: 'notice err', textContent:
+        `Token request failed (${e.message}). This is often CORS – the token endpoint must allow requests from ${location.origin}.` }));
+      return;
+    }
+    area.append(el('div', { className: 'notice ok', textContent: 'Login succeeded – code exchanged for tokens.' }));
+
+    for (const name of ['id_token', 'access_token']) {
+      const t = tokens[name];
+      if (!t || t.split('.').length !== 3) {
+        if (t && name === 'access_token') res.append(section('access_token', null, el('pre', { textContent: 'Opaque token (not a JWT)' })));
+        continue;
+      }
+      try {
+        const [h, p] = t.split('.');
+        const header = decodeJwtPart(h), payload = decodeJwtPart(p);
+        let badge = null;
+        if (name === 'id_token') {
+          badge = payload.nonce === sess.nonce ? ['ok', 'nonce ok'] : ['err', 'nonce mismatch'];
+        }
+        res.append(section(`${name} (decoded, signature not verified)`, badge, json({ header, payload })));
+      } catch {
+        res.append(section(name, null, el('pre', { textContent: 'Could not decode token' })));
+      }
+    }
+
+    if (tokens.access_token && sess.meta.userinfo_endpoint) {
+      try {
+        const r = await fetch(sess.meta.userinfo_endpoint, { headers: { Authorization: 'Bearer ' + tokens.access_token } });
+        const data = await r.json();
+        res.append(section('UserInfo', r.ok ? ['ok', r.status] : ['err', r.status], json(data)));
+      } catch (e) {
+        res.append(section('UserInfo', ['err', 'failed'], el('pre', { textContent: e.message })));
+      }
+    }
+    sessionStorage.removeItem(SS);
+  }
+
+  // ---------- wire up ----------
+  load();
+  renderPreview();
+  fields.forEach(f => $(f).addEventListener('input', () => { save(); renderPreview(); }));
+  $('addParam').onclick = () => addRow();
+
+  $('goBtn').onclick = async () => {
+    const err = valid();
+    if (err) { $('status').textContent = err; return; }
+    $('status').textContent = 'Discovering endpoints…';
+    try {
+      const { url } = await buildStartUrl();
+      location.href = url;
+    } catch (e) { $('status').textContent = 'Error: ' + e.message; }
+  };
+  $('copyBtn').onclick = async () => {
+    const err = valid();
+    if (err) { $('status').textContent = err; return; }
+    const { url } = await buildStartUrl();
+    await navigator.clipboard.writeText(url);
+    $('status').textContent = 'Copied. (Open it in this same browser tab/session so the stored verifier matches.)';
+  };
+  $('resetBtn').onclick = () => {
+    localStorage.removeItem(LS); sessionStorage.removeItem(SS); location.href = location.pathname;
+  };
+
+  handleCallback();
+})();
+</script>
+</body>
+</html>
