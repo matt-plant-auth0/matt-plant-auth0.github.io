@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auth0 rate limits, visualised</title>
+<script>
+  // set theme before first paint
+  (function () {
+    var t = null; try { t = localStorage.getItem('rl-theme'); } catch (e) {}
+    if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+  /* Look & feel borrows from auth0.com/docs: Inter, warm neutrals, near-black primary buttons, sky-blue callouts */
+  :root {
+    --bg: #ffffff; --panel: #ffffff; --sunken: #f5f4f3; --ink: #1f1f1f; --muted: #6b6b6b; --line: #e6e4e7; --line-strong: #cfccd2;
+    --brand: #9b24d8; --link: #9b24d8; --accent: #0b7fb5; --accent-bg: #e3f2fc; --accent-line: #a9d8f2; --nav-active-bg: #f1e2fc; --wash: #f1e4fd; --thead: #f1f0ef;
+    --token: #0ea5e9; --token-empty: #ecebe7;
+    --ok: #1a7f4b; --ok-bg: #e4f5ec; --bad: #c0301f; --bad-bg: #fdeae6; --warn: #8a5a00; --warn-bg: #fff4d4;
+    --btn: #191919; --btn-ink: #ffffff;
+    --shadow: none;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  :root[data-theme="dark"] {
+    --bg: #191919; --panel: #21201f; --sunken: #171716; --ink: #f4f4f4; --muted: #a29e97; --line: #35332f; --line-strong: #4a4742;
+    --brand: #c88bff; --link: #cf9bff; --accent: #7cc8ee; --accent-bg: #112a38; --accent-line: #1d4a63; --nav-active-bg: #2e1d3d; --wash: #2a1a3a; --thead: #2a2826;
+    --token: #38bdf8; --token-empty: #2f2d2a;
+    --ok: #61d287; --ok-bg: #12301f; --bad: #ff8a7a; --bad-bg: #3a1a16; --warn: #f8d523; --warn-bg: #3a3210;
+    --btn: #f4f4f4; --btn-ink: #191919;
+    --shadow: none;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: linear-gradient(180deg, var(--wash) 0, var(--bg) 620px) no-repeat, var(--bg); color: var(--ink); font: 16px/1.65 var(--sans); -webkit-font-smoothing: antialiased; }
+  a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  code { font: 12.5px var(--mono); background: var(--sunken); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+
+  /* top bar */
+  .topbar { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .topbar .wrap { display: flex; align-items: center; gap: 16px; min-height: 58px; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 20px; letter-spacing: -.02em; }
+  .brand .wm { font-weight: 700; } .brand .wm i { font-style: normal; font-weight: 400; }
+  .logo { height: 24px; width: auto; color: var(--ink); flex: none; }
+  .brand small { font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: 0; padding-left: 12px; margin-left: 4px; border-left: 1px solid var(--line); }
+  .spacer { flex: 1; }
+  .planpick { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .planpick select { max-width: 270px; border-radius: 999px; padding: 7px 14px; }
+  .iconbtn { border: 0; background: none; color: var(--muted); width: 36px; height: 36px; border-radius: 50%; cursor: pointer; font-size: 16px; }
+  .iconbtn:hover { background: var(--sunken); }
+
+  .hero { padding: 36px 0 8px; }
+  .eyebrow { font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
+  .eyebrow span { margin: 0 6px; }
+  h1 { font-size: 32px; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 10px; font-weight: 700; }
+  .lede { color: var(--ink); font-size: 16px; max-width: 800px; margin: 0 0 22px; }
+
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; margin-bottom: 22px; }
+  .tab { border: 0; background: none; color: var(--muted); padding: 12px 14px; font: 500 14px var(--sans); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--link); border-bottom-color: var(--brand); font-weight: 600; }
+  .tab .n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--sunken); border: 1px solid var(--line); font-size: 10.5px; margin-right: 7px; color: var(--muted); }
+  .tab[aria-selected="true"] .n { background: var(--brand); border-color: var(--brand); color: var(--bg); }
+
+  /* cards */
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; box-shadow: var(--shadow); }
+  .card + .card, .grid, .grid3, .split { margin-top: 16px; }
+  .card h2 { font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 0 0 12px; font-weight: 600; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .card h3 { margin: 0 0 6px; font-size: 17px; letter-spacing: -.01em; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .split { display: grid; grid-template-columns: 330px 1fr; gap: 16px; align-items: start; }
+  .grid > .card, .grid3 > .card, .split > * { margin-top: 0 !important; }
+  .grid.wr { grid-template-columns: minmax(260px, 1fr) 1.7fr; }
+  @media (max-width: 960px) { .grid, .grid3, .split, .grid.wr { grid-template-columns: 1fr; } }
+  .fine { font-size: 12.5px; color: var(--muted); }
+  p { margin: 0 0 10px; }
+
+  .callout { border: 1px solid var(--accent-line); background: var(--accent-bg); border-radius: 16px; padding: 14px 18px; font-size: 15px; display: flex; gap: 12px; }
+  .callout .ic { flex: none; font-weight: 700; color: var(--accent); }
+  .callout p:last-child { margin-bottom: 0; }
+  .callout.warn { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+  .callout.warn .ic { color: var(--warn); }
+  .callout.bad { background: var(--bad-bg); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+  .callout.bad .ic { color: var(--bad); }
+  .callout + .card, .card + .callout, .callout + .callout, .callout + .grid, .grid + .callout, .grid3 + .callout, .callout + .grid3, .split + .callout { margin-top: 16px; }
+
+  /* pills & stats */
+  .pill { display: inline-block; font-weight: 600; font-size: 11.5px; padding: 2px 8px; border-radius: 999px; font-family: var(--mono); white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.bad { background: var(--bad-bg); color: var(--bad); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.info { background: var(--accent-bg); color: var(--accent); }
+  .pill.mute { background: var(--sunken); color: var(--muted); border: 1px solid var(--line); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .stat { background: var(--thead); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .stat .k { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+  .stat .v { font-size: 24px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.2; margin-top: 2px; }
+  .stat .v small { font-size: 12.5px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .stat .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  /* controls */
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  button.btn { border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink); padding: 8px 16px; border-radius: 999px; cursor: pointer; font: 500 14px var(--sans); }
+  button.btn:hover:not(:disabled) { background: var(--sunken); }
+  button.btn.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); }
+  button.btn.primary:hover:not(:disabled) { opacity: .88; background: var(--btn); }
+  button.btn:disabled { opacity: .35; cursor: default; }
+  :focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+  .progress { flex: 1; min-width: 160px; }
+  .bar { height: 6px; background: var(--token-empty); border-radius: 3px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--brand); transition: width .25s; }
+  .stepno { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 999px; overflow: hidden; background: var(--panel); }
+  .seg button { border: 0; background: none; color: var(--muted); padding: 7px 12px; font: 500 13px var(--sans); cursor: pointer; border-right: 1px solid var(--line); }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed="true"] { background: var(--btn); color: var(--btn-ink); }
+  .optrow { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 14px; }
+  .optrow .og { display: flex; flex-direction: column; gap: 5px; }
+  .optrow .og > span { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+
+  /* form */
+  label.f { display: block; font-size: 13px; margin: 12px 0 5px; font-weight: 600; }
+  select, input[type=number] { font: 14px var(--sans); padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); color: var(--ink); width: 100%; }
+  input[type=range] { width: 100%; accent-color: var(--brand); }
+  .check { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; font-size: 14px; cursor: pointer; }
+  .check input { margin-top: 4px; accent-color: var(--brand); }
+  .check small { color: var(--muted); display: block; font-size: 12px; line-height: 1.4; }
+  .check input[type=number] { width: 62px; padding: 4px 6px; }
+
+  /* narration */
+  #tb-narr h3, #ul-narr h3 { font-size: 18px; margin: 0 0 6px; }
+  #tb-narr .note { color: var(--muted); font-size: 13px; }
+
+  /* bucket */
+  .slots { display: flex; gap: 8px; margin: 8px 0 12px; flex-wrap: wrap; }
+  .slot { width: 36px; height: 36px; border-radius: 50%; background: var(--token-empty); border: 2px solid var(--line-strong); transition: background .3s, transform .3s, border-color .3s; position: relative; overflow: hidden; }
+  .slot.full { background: var(--token); border-color: var(--token); }
+  .slot.part { background: linear-gradient(to top, var(--token) calc(var(--f) * 100%), var(--token-empty) 0); border-color: var(--token); }
+  .slot.pulse { transform: scale(1.16); }
+  .count { font-size: 30px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .count small { font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .bucketmeta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .bucketmeta b { color: var(--ink); font-weight: 600; }
+
+  svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+  svg text { font-family: var(--sans); fill: var(--muted); font-size: 11px; }
+  .legend { font-size: 12px; color: var(--muted); margin-top: 10px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+
+  pre.http { margin: 0; font: 12.5px/1.65 var(--mono); background: var(--sunken); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; min-height: 128px; white-space: pre-wrap; }
+  .http .st200 { color: var(--ok); font-weight: 700; } .http .st429 { color: var(--bad); font-weight: 700; }
+  .http .dim { color: var(--muted); } .http .hl { background: var(--warn-bg); }
+  ul.log { list-style: none; margin: 0; padding: 0; font-size: 13px; min-height: 128px; }
+  ul.log li { padding: 7px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: baseline; }
+  ul.log li:last-child { border-bottom: 0; }
+  ul.log li.new { animation: flash 1s; }
+  @keyframes flash { from { background: var(--warn-bg); } to { background: transparent; } }
+  .empty { color: var(--muted); font-style: italic; }
+
+  /* plan chart */
+  .prow { display: grid; grid-template-columns: 210px 1fr 150px; gap: 10px; align-items: center; width: 100%; border: 0; background: none; padding: 5px 8px; border-radius: 9px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+  .prow:hover { background: var(--sunken); }
+  .prow[aria-pressed="true"] { background: var(--nav-active-bg); }
+  .prow[aria-pressed="true"] .nm { color: var(--link); font-weight: 600; }
+  .prow .nm { font-size: 13.5px; font-weight: 500; line-height: 1.25; }
+  .prow .nm small { display: block; color: var(--muted); font-weight: 400; font-size: 11.5px; }
+  .prow .track { position: relative; height: 18px; }
+  .prow .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--token); border-radius: 4px; min-width: 3px; }
+  .prow .peak { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--token) 35%, transparent) 0 5px, transparent 5px 10px); border: 1px dashed var(--token); border-radius: 4px; }
+  .prow[aria-pressed="true"] .fill { background: var(--brand); }
+  .prow .val { font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
+  .prow .val small { font-weight: 400; color: var(--muted); }
+  .axis { display: grid; grid-template-columns: 210px 1fr 150px; gap: 10px; padding: 0 8px; margin-top: 6px; }
+  .axis .t { position: relative; height: 18px; border-top: 1px solid var(--line); }
+  .axis .t span { position: absolute; top: 3px; transform: translateX(-50%); font-size: 11px; color: var(--muted); }
+  .gl { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--line); }
+  @media (max-width: 720px) { .prow, .axis { grid-template-columns: 120px 1fr 90px; } }
+
+  .meter { height: 28px; border-radius: 8px; background: var(--token-empty); position: relative; overflow: hidden; margin: 10px 0 4px; display: flex; }
+  .meter i { display: block; height: 100%; background: var(--token); }
+  .meter i.b { background: var(--brand); } .meter i.over { background: var(--bad); }
+  .meter .mark2 { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+  .metertxt { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+
+  /* UL walkthrough */
+  .flowchips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .tagrow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; margin-top: 10px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .lane-h { font-weight: 600; font-size: 12px; fill: var(--ink) !important; }
+  .stepchip { cursor: pointer; }
+  .hidden { display: none !important; }
+  footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 22px 0 48px; font-size: 12.5px; color: var(--muted); }
+  footer .wrap > * { max-width: 900px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wrap">
+    <div class="brand"><svg class="logo" viewBox="0 0 83 24" height="24" fill="currentColor" role="img" aria-label="auth0"><path d="M26.3353 15.0732C26.3353 12.4936 28.4779 11.519 31.175 11.519H33.7959C33.9871 11.519 34.0829 11.4233 34.0829 11.2323V10.8311C34.0829 9.43613 33.0309 8.76737 31.4812 8.76737C30.276 8.76737 29.4535 9.16888 29.0133 10.0287C28.8603 10.3345 28.7262 10.449 28.4012 10.449H27.2726C26.9093 10.449 26.7369 10.258 26.7369 9.97127C26.7369 9.83733 26.7752 9.6463 26.9281 9.32164C27.6551 7.81222 29.0707 6.83762 31.7107 6.83762C34.6566 6.83762 36.3975 8.13719 36.3975 10.9841V15.704C36.3975 16.1818 36.5696 16.2966 36.9713 16.2966H36.9904C37.3729 16.2966 37.5641 16.4876 37.5641 16.8697V17.8251C37.5641 18.2072 37.3729 18.3982 36.9904 18.3982H36.3209C35.2303 18.3982 34.6758 18.1115 34.3313 17.3662C34.2738 17.2323 34.2355 17.1943 34.1592 17.1943C34.0829 17.1943 34.0251 17.2326 33.8722 17.3662C33.0114 18.1307 31.94 18.5319 30.5052 18.5319C28.3243 18.5319 26.3353 17.519 26.3353 15.0732ZM34.0829 13.7737V13.5826C34.0829 13.3916 33.9871 13.2959 33.7959 13.2959H30.9263C29.5873 13.2959 28.6499 13.7928 28.6499 14.9776C28.6499 16.1623 29.6065 16.6592 30.7542 16.6592C32.5335 16.6592 34.0829 15.5507 34.0829 13.7737Z"/><path d="M38.5209 13.4063V7.53993C38.5209 7.15787 38.7121 6.96684 39.0946 6.96684H40.2615C40.644 6.96684 40.8352 7.15787 40.8352 7.53993V13.1962C40.8352 15.0306 41.5047 16.3872 43.4178 16.3872C45.4457 16.3872 46.4019 14.7821 46.4019 12.9286V7.53961C46.4019 7.15755 46.5932 6.96652 46.9756 6.96652H48.1426C48.525 6.96652 48.7163 7.15755 48.7163 7.53961V17.8204C48.7163 18.2025 48.525 18.3935 48.1426 18.3935H47.0906C46.7461 18.3935 46.5549 18.2216 46.4974 17.8775L46.4016 17.3615C46.3825 17.2467 46.325 17.1896 46.2295 17.1896C46.1532 17.1896 46.0958 17.2279 46.0003 17.3235C45.2159 18.0306 44.2593 18.5274 42.8437 18.5274C39.8404 18.5274 38.5209 16.3681 38.5209 13.4063Z"/><path d="M50.8602 15.282V3.70192C50.8602 3.31986 51.0514 3.12883 51.4339 3.12883H52.6008C52.9833 3.12883 53.1745 3.31986 53.1745 3.70192V6.68281C53.1745 6.87384 53.2703 6.96951 53.4615 6.96951H56.8477C57.2301 6.96951 57.4214 7.16054 57.4214 7.5426V8.49806C57.4214 8.88012 57.2301 9.07146 56.8477 9.07146H53.4615C53.2703 9.07146 53.1745 9.16714 53.1745 9.35817V15.0718C53.1745 15.9125 53.557 16.2948 54.4177 16.2948H57.0769C57.4594 16.2948 57.6506 16.4859 57.6506 16.8679V17.8234C57.6506 18.2055 57.4594 18.3965 57.0769 18.3965H54.3031C51.9118 18.3965 50.8602 17.4413 50.8602 15.282Z"/><path d="M59.2395 17.8234V3.70192C59.2395 3.31986 59.4307 3.12883 59.8132 3.12883H60.9801C61.3626 3.12883 61.5538 3.31986 61.5538 3.70192V8.15427C61.5538 8.26908 61.6302 8.3453 61.7259 8.3453C61.7834 8.3453 61.8406 8.32617 62.013 8.1734C62.8545 7.40897 63.7727 6.83588 65.3224 6.83588C68.3066 6.83588 69.6459 8.93784 69.6459 12.0335V17.8237C69.6459 18.2058 69.4547 18.3968 69.0722 18.3968H67.9053C67.5228 18.3968 67.3316 18.2058 67.3316 17.8237V12.1483C67.3316 10.371 66.6429 8.97611 64.7682 8.97611C62.7594 8.97611 61.5545 10.6003 61.5545 12.8936V17.8237C61.5545 18.2058 61.3632 18.3968 60.9808 18.3968H59.8138C59.4314 18.3968 59.2395 18.2055 59.2395 17.8234Z"/><path d="M71.0993 10.7715C71.0993 5.59299 73.1078 2.99417 76.7043 2.99417C80.3008 2.99417 82.309 5.59299 82.309 10.7715C82.309 15.95 80.3005 18.5297 76.7043 18.5297C73.1081 18.5297 71.0993 15.9309 71.0993 10.7715ZM73.9114 12.5105L78.981 6.89256C79.0576 6.79689 79.0956 6.7398 79.0956 6.60586C79.0956 6.51019 79.0765 6.39569 78.9427 6.22348C78.4261 5.59299 77.6995 5.13439 76.7046 5.13439C74.6004 5.13439 73.4143 7.04532 73.4143 10.7906C73.4143 11.3255 73.4334 11.8035 73.5101 12.4531C73.5292 12.5679 73.5864 12.6442 73.6822 12.6442C73.7396 12.6442 73.8159 12.625 73.9114 12.5105ZM79.9947 10.7332C79.9947 10.1981 79.9755 9.72037 79.8989 9.07074C79.8797 8.95593 79.8226 8.87971 79.7268 8.87971C79.6693 8.87971 79.5927 8.89884 79.4973 9.01365L74.4276 14.6316C74.3513 14.7273 74.313 14.7844 74.313 14.9183C74.313 15.014 74.3322 15.1285 74.466 15.3004C74.9825 15.9309 75.7092 16.3895 76.7043 16.3895C78.8086 16.3895 79.9947 14.4785 79.9947 10.7332Z"/><path d="M1.26834 10.2499C5.20746 9.60217 8.29463 6.51809 8.94341 2.58331L9.259 0.669875C9.31961 0.299735 9.01532 -0.0268029 8.64069 0.00174179C5.64144 0.23355 2.81491 1.2254 1.2539 1.86467C0.495844 2.17553 0 2.91142 0 3.73043V9.77877C0 10.1345 0.31842 10.4052 0.670128 10.3475L1.26834 10.2499Z"/><path d="M10.8431 2.58304C11.4915 6.51782 14.579 9.60158 18.5181 10.2496L19.1163 10.3475C19.4681 10.4052 19.7865 10.1345 19.7865 9.77881V3.73047C19.7865 2.91115 19.2906 2.17557 18.5326 1.86472C16.9716 1.22419 14.1438 0.233592 11.1458 0.00178354C10.7712 -0.0270748 10.4656 0.298523 10.5275 0.669918L10.8431 2.58304Z"/><path d="M18.5182 12.1463C14.5791 12.794 11.4919 15.8781 10.8431 19.8129L10.4497 23.5475C10.4136 23.8844 10.7885 24.1219 11.0708 23.9333C11.0736 23.9318 11.0752 23.9305 11.078 23.929C13.5485 22.2646 19.1839 17.9079 19.7416 12.4659C19.769 12.198 19.5313 11.9794 19.2659 12.0224L18.5192 12.1447L18.5182 12.1463Z"/><path d="M8.94451 19.8092C8.29605 15.8744 5.20857 12.7906 1.26945 12.1426L0.466486 12.0102C0.230026 11.9713 0.018374 12.167 0.0412978 12.406C0.570115 17.8785 6.28347 22.2624 8.77557 23.9296C9.0337 24.1009 9.37504 23.8951 9.34207 23.5871L8.94451 19.8092Z"/></svg><small>Rate limit visualiser</small></div>
+    <div class="spacer"></div>
+    <label class="planpick" for="plan">Your plan
+      <select id="plan" aria-label="Subscription plan or Private Cloud tier"></select>
+    </label>
+    <button class="iconbtn" id="theme" title="Toggle light / dark" aria-label="Toggle light or dark theme">◐</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <section class="hero">
+    <div class="eyebrow">Operational Policies <span>›</span> Rate Limit Policy <span>›</span> Visualiser · unofficial</div>
+    <h1>Auth0 rate limits, one request at a time</h1>
+    <p class="lede">Pick your plan or Private Cloud tier at the top, then explore: what each tier allows, how the token bucket behaves
+      under two different refill models, and what a single Universal Login does to your limits when you step through it.
+      Numbers come from the public
+      <a href="https://auth0.com/docs/troubleshoot/customer-support/operational-policies/rate-limit-policy">Rate Limit Policy</a> and
+      <a href="https://auth0.com/docs/troubleshoot/customer-support/operational-policies/rate-limit-policy/rate-limit-configurations">Rate Limit Configurations</a> pages.</p>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="plans" aria-selected="true"><span class="n">1</span>Plan &amp; tier limits</button>
+      <button class="tab" role="tab" data-tab="bucket" aria-selected="false"><span class="n">2</span>Token bucket walkthrough</button>
+      <button class="tab" role="tab" data-tab="ul" aria-selected="false"><span class="n">3</span>Universal Login step-through</button>
+      <button class="tab" role="tab" data-tab="load" aria-selected="false"><span class="n">4</span>Login load simulator</button>
+    </div>
+  </section>
+
+<main>
+<!-- ================= 1. PLANS ================= -->
+<section id="tab-plans">
+  <div class="card">
+    <h2>Selected plan</h2>
+    <div id="plan-head" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px"></div>
+    <div class="stats" id="plan-stats"></div>
+  </div>
+
+  <div class="card">
+    <h2>Authentication API sustained limit by plan (requests / second, log scale)</h2>
+    <div id="plan-chart"></div>
+    <div class="legend"><span><span class="sw" style="background:var(--token)"></span>sustained limit</span>
+      <span><span class="sw" style="background:var(--brand)"></span>selected plan</span>
+      <span><span class="sw" style="background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--token) 35%,transparent) 0 3px,transparent 3px 6px);border:1px dashed var(--token)"></span>time-limited burst / peak capacity</span>
+      <span>Click a row to select that plan.</span></div>
+  </div>
+
+  <div class="grid">
+    <div class="card" id="env-card"></div>
+    <div class="card" id="burst-card"></div>
+  </div>
+  <div class="grid">
+    <div class="card" id="conc-card"></div>
+    <div class="card" id="cap-card"></div>
+  </div>
+</section>
+
+<!-- ================= 2. TOKEN BUCKET ================= -->
+<section id="tab-bucket" class="hidden">
+  <div class="callout warn"><span class="ic">!</span><div>
+    <p><b>The docs describe two refill behaviours, and they don't quite agree.</b>
+      The <a href="https://auth0.com/docs/troubleshoot/customer-support/operational-policies/rate-limit-policy#rate-limit-algorithm">Rate Limit Policy</a> says
+      <i>“If the sustained rate limit is calculated in Requests per Second, new requests are added by milliseconds. If … per Minute, new requests are added on a second basis.”</i>
+      The <a href="https://auth0.com/docs/troubleshoot/customer-support/operational-policies/rate-limit-policy/rate-limit-use-cases">Rate Limit Use Cases</a> worked examples instead
+      refill the whole bucket at the “top” of each second or minute (a <i>fixed window</i>). Engineers have noted that some endpoints use each approach.
+      Use the toggle below to see both on the same requests.</p></div></div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="optrow">
+      <div class="og"><span>Example</span>
+        <div class="seg" id="tb-ex"><button data-v="second" aria-pressed="true">1 · per second</button><button data-v="minute" aria-pressed="false">2 · per minute</button></div></div>
+      <div class="og"><span>Refill model</span>
+        <div class="seg" id="tb-model"><button data-v="fixed" aria-pressed="true">Fixed window (use-cases page)</button><button data-v="cont" aria-pressed="false">Continuous (policy page)</button></div></div>
+      <div class="og"><span>When requests arrive</span>
+        <div class="seg" id="tb-sched"><button data-v="tight" aria-pressed="true">Tight burst at window start</button><button data-v="spread" aria-pressed="false">Spread across the window</button></div></div>
+    </div>
+    <div class="controls">
+      <button class="btn" id="tb-prev">← Back</button>
+      <button class="btn primary" id="tb-next">Next request →</button>
+      <button class="btn" id="tb-play">▶ Auto-play</button>
+      <button class="btn" id="tb-reset">Reset</button>
+      <div class="progress"><div class="bar"><i id="tb-bar"></i></div><div class="stepno" id="tb-stepno"></div></div>
+    </div>
+    <div id="tb-narr" aria-live="polite"></div>
+  </div>
+
+  <div class="grid wr">
+    <div class="card"><h2>The token bucket</h2>
+      <div class="count" id="tb-count"></div><div class="slots" id="tb-slots"></div><div class="bucketmeta" id="tb-meta"></div></div>
+    <div class="card"><h2>Bucket level over time</h2><div id="tb-chart"></div>
+      <div class="legend"><span><span class="pill ok">200</span> served</span><span><span class="pill bad">429</span> rejected</span><span id="tb-chartnote"></span></div></div>
+    <div class="card"><h2>What the client sees</h2><pre class="http" id="tb-http"></pre></div>
+    <div class="card"><h2>Tenant log events</h2><ul class="log" id="tb-log"></ul></div>
+  </div>
+  <div class="card"><h2>What your plan's bucket looks like</h2><div id="tb-plan"></div></div>
+</section>
+
+<!-- ================= 3. UL STEP-THROUGH ================= -->
+<section id="tab-ul" class="hidden">
+  <div class="callout"><span class="ic">i</span><div>
+    <p><b>One login is many requests — but not at the same moment.</b> The docs publish how many Authentication API requests a login costs
+      (5 for a username/password Universal Login), not which endpoints they are. The sequence below is the <i>typical</i> Universal Login shape
+      that adds up to those totals; treat the individual paths as illustrative. Time offsets assume a human is reading and typing between screens.</p></div></div>
+
+  <div class="split">
+    <div class="card" id="ul-cfg">
+      <h2>The login to walk through</h2>
+      <label class="f" for="ul-exp">Authentication experience</label>
+      <select id="ul-exp"><option value="ul">Universal Login</option><option value="cl">Classic Login (counts only)</option></select>
+      <label class="f" for="ul-flow">Flow</label>
+      <select id="ul-flow"></select>
+      <label class="f">Modifiers</label><div id="ul-mods"></div>
+      <label class="f" for="ul-think">Time the user spends on each screen — <span id="ul-thinkv"></span></label>
+      <input type="range" id="ul-think" min="1" max="20" value="6">
+      <div class="fine">Applies to screens where a person types or taps. Browser redirects are modelled at a few hundred milliseconds.</div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="controls">
+          <button class="btn" id="ul-prev">← Back</button>
+          <button class="btn primary" id="ul-next">Next step →</button>
+          <button class="btn" id="ul-play">▶ Auto-play</button>
+          <button class="btn" id="ul-reset">Reset</button>
+          <div class="progress"><div class="bar"><i id="ul-bar"></i></div><div class="stepno" id="ul-stepno"></div></div>
+        </div>
+        <div id="ul-narr" aria-live="polite"></div>
+        <div class="tagrow" id="ul-tags"></div>
+      </div>
+      <div class="card" style="margin-top:16px"><h2>Sequence so far</h2><div id="ul-seq"></div></div>
+      <div class="grid" style="margin-top:16px">
+        <div class="card"><h2>Your tenant's Authentication API bucket</h2><div id="ul-gauge"></div></div>
+        <div class="card"><h2>Universal Login prompt limits (per IP)</h2><div id="ul-prompts"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 4. LOAD SIM ================= -->
+<section id="tab-load" class="hidden">
+  <div class="callout"><span class="ic">i</span><div>
+    <p><b>Don't read “5 requests per login” as “you can only do 20 logins a second”.</b> The limit is on <i>requests</i>, and a login's requests are
+      spread across the time a person takes to click through. The simulator below fires each login's requests at the human-paced offsets from the
+      step-through, then runs everything through your plan's bucket. Change the login in the previous tab.</p></div></div>
+
+  <div class="split">
+    <div class="card">
+      <h2>Traffic</h2>
+      <div class="flowchips" id="ld-flow"></div>
+      <label class="f">Arrival pattern</label>
+      <div class="seg" id="ld-pat" style="width:100%"><button data-v="steady" aria-pressed="true" style="flex:1">Steady</button><button data-v="spike" aria-pressed="false" style="flex:1">Spike</button><button data-v="both" aria-pressed="false" style="flex:1">Steady + spike</button></div>
+      <div id="ld-steady"><label class="f" for="ld-lps">New logins per second — <span id="ld-lpsv"></span></label><input type="range" id="ld-lps" min="1" max="100" value="20"></div>
+      <div id="ld-spikebox"><label class="f" for="ld-spike">Spike: logins arriving inside one second — <span id="ld-spikev"></span></label><input type="range" id="ld-spike" min="1" max="100" value="50"></div>
+      <label class="f">Refill model</label>
+      <div class="seg" id="ld-model" style="width:100%"><button data-v="cont" aria-pressed="true" style="flex:1">Continuous</button><button data-v="fixed" aria-pressed="false" style="flex:1">Fixed window</button></div>
+      <div class="fine" style="margin-top:12px">Simulated against the Authentication API bucket for <b id="ld-planname"></b>.</div>
+    </div>
+    <div>
+      <div class="card"><h2>Result</h2><div class="stats" id="ld-stats"></div><div id="ld-verdict" style="margin-top:14px"></div></div>
+      <div class="card"><h2>Requests per second hitting your tenant</h2><div id="ld-chart"></div>
+        <div class="legend"><span><span class="sw" style="background:var(--token)"></span>served (200)</span><span><span class="sw" style="background:var(--bad)"></span>rejected (429)</span>
+          <span><span class="sw" style="background:none;border-top:2px dashed var(--ink);height:0;width:16px;vertical-align:3px"></span>sustained limit</span></div></div>
+      <div class="card"><h2>Bucket level</h2><div id="ld-bucket"></div></div>
+    </div>
+  </div>
+  <div class="callout warn"><span class="ic">!</span><div>
+    <p><b>Load testing from one IP address hits different limits first.</b> Universal Login prompts are also limited per IP: a prompt <code>POST</code> allows a burst of 10
+      and 5 per minute sustained, per IP. A test rig logging in many users from one address will trip that long before the tenant-wide limit above.
+      This simulator ignores those limits, plus per-user limits, Attack Protection and extensibility concurrency.</p></div></div>
+</section>
+</main>
+</div>
+
+<footer>
+  <div class="wrap">
+    <p>Sources: Auth0 docs —
+      <a href="https://auth0.com/docs/troubleshoot/customer-support/operational-policies/rate-limit-policy">Rate Limit Policy</a>,
+      <a href="https://auth0.com/docs/troubleshoot/customer-support/operational-policies/rate-limit-policy/rate-limit-use-cases">Rate Limit Use Cases</a>,
+      <a href="https://auth0.com/docs/troubleshoot/customer-support/operational-policies/rate-limit-policy/rate-limit-configurations">Rate Limit Configurations</a>,
+      <a href="https://auth0.com/docs/deploy-monitor/deploy-private-cloud/private-cloud-on-aws">Private Cloud on AWS</a>.
+      Not an official Auth0 or Okta product; always confirm figures against the docs and your contract.</p>
+    <p>The two bucket examples (<code>/ratelimitexample</code>, <code>/ratelimitexample2</code>) are the docs' hypothetical endpoints; header values and timestamps are illustrative
+      (the base timestamp is the one used in the docs). Management API limits shown are the API-level limit only; per-endpoint limits are lower and vary.
+      Where the docs don't list a figure for a plan it's shown as “not listed”.</p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => Math.round(n).toLocaleString('en-US');
+  const fmt1 = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
+  const DOCS = 'https://auth0.com/docs/troubleshoot/customer-support/operational-policies/rate-limit-policy/rate-limit-configurations/';
+
+  /* ======================================================================
+     PLAN DATA — from the Rate Limit Configurations pages (Dec 2026)
+     auth/mgmt: {burst, rate, per(seconds)}. conc = extensibility concurrency per tenant.
+     envLoad = Private Cloud load-test capacity; ropg = documented Resource Owner Password Flow capacity.
+     ====================================================================== */
+  const PLANS = [
+    { id: 'free', name: 'Free', group: 'Public cloud', slug: 'free-public', auth: { burst: 300, rate: 300, per: 60 }, mgmt: { burst: 2, rate: 2, per: 1 }, conc: 250 },
+    { id: 'essentials', name: 'Essentials / Professional', group: 'Public cloud', slug: 'essentials-professional-b2b', auth: { burst: 25, rate: 25, per: 1 }, mgmt: null, conc: 250 },
+    { id: 'enterprise', name: 'Enterprise', group: 'Public cloud', slug: 'enterprise-public', auth: { burst: 100, rate: 100, per: 1 }, mgmt: null, conc: 250, publicBurst: true },
+    { id: 'dev', name: 'Tier Dev (20 RPS)', group: 'Private Cloud', slug: 'tier-20-development-private-cloud', auth: { burst: 20, rate: 20, per: 1 }, mgmt: { burst: 20, rate: 20, per: 1 }, conc: 100 },
+    { id: 'p100', name: 'Basic 100 RPS (1x)', group: 'Private Cloud', slug: 'tier-100-rps-private-cloud', auth: { burst: 100, rate: 100, per: 1 }, mgmt: { burst: 50, rate: 50, per: 1 }, conc: 200, ropg: 55 },
+    { id: 'p500', name: 'Performance 500 RPS (5x)', group: 'Private Cloud', slug: 'tier-500-rps-private-cloud', auth: { burst: 500, rate: 500, per: 1 }, mgmt: { burst: 250, rate: 250, per: 1 }, conc: 400, envLoad: 325, ropg: 180 },
+    { id: 'p1500', name: 'Performance 1,500 RPS (15x)', group: 'Private Cloud', slug: 'tier-1500-rps-private-cloud', auth: { burst: 1500, rate: 1500, per: 1 }, mgmt: { burst: 750, rate: 750, per: 1 }, conc: 1200, envLoad: 975, ropg: 600 },
+    { id: 'p3000', name: 'Performance 3,000 RPS (30x)', group: 'Private Cloud', slug: 'tier-3000-rps-private-cloud', auth: { burst: 3000, rate: 3000, per: 1 }, mgmt: { burst: 1500, rate: 1500, per: 1 }, conc: 1200, envLoad: 1950, ropg: 1400 },
+    { id: 'p3000b', name: 'Performance 3,000 RPS (30x Burst)', group: 'Private Cloud', slug: 'tier-3000-rps-private-cloud', auth: { burst: 1500, rate: 1500, per: 1 }, peak: { rate: 3000, hours: 80 }, mgmt: { burst: 1500, rate: 1500, per: 1 }, conc: 1200, envLoad: 1950, ropg: 1400 },
+    { id: 'p6000', name: 'Performance 6,000 RPS (60x)', group: 'Private Cloud', slug: 'tier-6000-rps-private-cloud', auth: { burst: 6000, rate: 6000, per: 1 }, mgmt: { burst: 3000, rate: 3000, per: 1 }, conc: 1200, envLoad: 3900, ropg: 3000 },
+    { id: 'p6000b', name: 'Performance 6,000 RPS (60x Burst)', group: 'Private Cloud', slug: 'tier-6000-rps-private-cloud', auth: { burst: 3000, rate: 3000, per: 1 }, peak: { rate: 6000, hours: 80 }, mgmt: { burst: 3000, rate: 3000, per: 1 }, conc: 1200, envLoad: 3900, ropg: 3000 },
+    { id: 'p10000', name: 'Performance 10,000 RPS (100x)', group: 'Private Cloud', slug: 'tier-10000-rps-private-cloud', auth: { burst: 10000, rate: 10000, per: 1 }, mgmt: { burst: 5000, rate: 5000, per: 1 }, conc: null, envLoad: 6500, ropg: 5000 }
+  ];
+  const byId = Object.fromEntries(PLANS.map((p) => [p.id, p]));
+  const rps = (l) => l.rate / l.per;
+  const perTxt = (l) => l.per === 60 ? 'minute' : 'second';
+  let planId = 'enterprise';
+  const plan = () => byId[planId];
+  const isPrivate = (p) => p.group === 'Private Cloud';
+
+  /* ======================================================================
+     TAB 1 — PLANS
+     ====================================================================== */
+  function renderPlans() {
+    const p = plan(), a = p.auth;
+    $('plan-head').innerHTML =
+      `<span style="font-size:20px;font-weight:700;letter-spacing:-.01em">${p.name}</span>` +
+      `<span class="pill ${isPrivate(p) ? 'info' : 'mute'}">${p.group}</span>` +
+      `<a class="fine" href="${DOCS + p.slug}" target="_blank" rel="noopener">Official limits for this plan ↗</a>`;
+    const stat = (k, v, s) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
+    const sust = `${fmt(a.rate)}<small> / ${perTxt(a)}</small>`;
+    $('plan-stats').innerHTML =
+      stat('Authentication API · burst', fmt(a.burst) + '<small> requests</small>', 'bucket size') +
+      stat('Authentication API · sustained', sust, a.per === 60 ? `≈ ${fmt1(rps(a))} per second` : (p.peak ? `peak ${fmt(p.peak.rate)}/s for up to ${p.peak.hours} h/month` : (p.publicBurst ? 'Public Performance Burst add-on: 2x–4x' : 'refill rate')))+
+      stat('Management API', p.mgmt ? `${fmt(p.mgmt.rate)}<small> / ${perTxt(p.mgmt)}</small>` : '<small>per-endpoint</small>', p.mgmt ? `burst ${fmt(p.mgmt.burst)}` : 'see the plan page for endpoint limits') +
+      stat('Extensibility concurrency', p.conc ? fmt(p.conc) + '<small> in-flight</small>' : '<small>not listed</small>', 'Actions, hooks, custom DB… per tenant') +
+      (isPrivate(p) ? stat('Environment load-test capacity', p.envLoad ? fmt(p.envLoad) + '<small> RPS</small>' : '<small>n/a</small>', 'ramp 100 RPS/min (100/sec for 100x)') : '');
+
+    // log-scale bar chart
+    const max = 20000, lg = (v) => Math.max(0, Math.log10(Math.max(1, v)) / Math.log10(max) * 100);
+    $('plan-chart').innerHTML = PLANS.map((q) => {
+      const v = rps(q.auth), peak = q.peak ? q.peak.rate : (q.publicBurst ? 400 : 0);
+      return `<button class="prow" data-id="${q.id}" aria-pressed="${q.id === planId}">
+        <span class="nm">${q.name}<small>${q.group}</small></span>
+        <span class="track">${peak ? `<i class="peak" style="width:${lg(peak)}%"></i>` : ''}<i class="fill" style="width:${lg(v)}%"></i></span>
+        <span class="val">${fmt1(v)}<small>/s${q.auth.per === 60 ? ' (300/min)' : ''}${peak ? ` · up to ${fmt(peak)}` : ''}</small></span></button>`;
+    }).join('') +
+      `<div class="axis"><span></span><div class="t">${[1, 10, 100, 1000, 10000].map((v) => `<span style="left:${lg(v)}%">${fmt(v)}</span>`).join('')}</div><span></span></div>`;
+    document.querySelectorAll('.prow').forEach((b) => b.addEventListener('click', () => setPlan(b.dataset.id)));
+    renderEnv(); renderBurst(); renderConc(); renderCap();
+  }
+
+  /* --- environment card (Private Cloud only) --- */
+  let envApi = 'auth', envT1 = 1400, envT2 = 900;
+  function renderEnv() {
+    const p = plan(), c = $('env-card');
+    if (!isPrivate(p)) {
+      c.innerHTML = `<h2>Environment limit (Private Cloud only)</h2><p>Public cloud plans are limited per tenant. In Private Cloud you also have an <b>environment</b> request limit
+        shared by every tenant in the environment — switch to a Private Cloud tier in the picker above to explore it.</p>
+        <p class="fine">Docs: “Exceeding an environment rate limit invalidates the Service Level Agreement (SLA).”</p>`;
+      return;
+    }
+    const lim = envApi === 'auth' ? rps(p.auth) : (p.mgmt ? rps(p.mgmt) : rps(p.auth));
+    const sum = envT1 + envT2, over = Math.max(0, sum - lim);
+    const scale = Math.max(sum, lim) * 1.08;
+    c.innerHTML = `<h2>Environment limit: two tenants, one environment</h2>
+      <p class="fine" style="margin-top:-4px">Each tenant has its own limit, but in Private Cloud they also share the environment's capacity.</p>
+      <div class="seg" id="env-api"><button data-v="auth" aria-pressed="${envApi === 'auth'}">Authentication API</button><button data-v="mgmt" aria-pressed="${envApi === 'mgmt'}">All other APIs (Mgmt)</button></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label class="f" for="env-t1">Tenant 1 (req/s)</label><input type="number" id="env-t1" min="0" value="${envT1}"></div>
+      <div><label class="f" for="env-t2">Tenant 2 (req/s)</label><input type="number" id="env-t2" min="0" value="${envT2}"></div></div>
+      <div class="meter"><i style="width:${Math.min(envT1, scale) / scale * 100}%"></i><i class="b" style="width:${Math.min(envT2, scale - Math.min(envT1, scale)) / scale * 100}%"></i><span class="mark2" style="left:${lim / scale * 100}%"></span></div>
+      <div class="metertxt"><span>${fmt(envT1)} + ${fmt(envT2)} = <b>${fmt(sum)}</b> req/s</span><span>environment limit ${fmt(lim)}/s</span></div>
+      <div style="margin-top:12px">${
+        over === 0 ? `<span class="pill ok">Within limit</span> <span class="fine">combined load fits the environment.</span>`
+        : envApi === 'auth' ? `<span class="pill bad">${fmt(over)} req/s rate limited</span> The Authentication API environment limit is a <b>hard cap</b>: the excess is rejected across tenants.`
+        : `<span class="pill warn">No 429s, but SLA at risk</span> For other APIs each tenant is limited independently; ${fmt(sum)} req/s still exceeds the environment's ${fmt(lim)}/s, so expect degraded performance and an invalidated SLA.`}</div>
+      <p class="fine" style="margin-top:10px">Defaults mirror the docs' example (1,400 + 900 = 2,300 rps against a 1,500 rps environment ⇒ 800 rate limited).
+        Tenant limits apply to each tenant you create, so Auth0 recommends one tenant per environment.</p>`;
+    $('env-api').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { envApi = b.dataset.v; renderEnv(); }));
+    $('env-t1').addEventListener('input', (e) => { envT1 = Math.max(0, +e.target.value || 0); updEnvKeep('env-t1'); });
+    $('env-t2').addEventListener('input', (e) => { envT2 = Math.max(0, +e.target.value || 0); updEnvKeep('env-t2'); });
+  }
+  function updEnvKeep(id) { renderEnv(); const e = $(id); e.focus(); e.setSelectionRange(e.value.length, e.value.length); }
+
+  /* --- performance burst --- */
+  let pbUsed = null, pbMult = 2;
+  function renderBurst() {
+    const p = plan(), c = $('burst-card');
+    if (p.publicBurst) {
+      const total = 2880, used = pbUsed === null ? 600 : pbUsed, left = Math.max(0, total - used), base = 100, peak = base * pbMult;
+      c.innerHTML = `<h2>Public Performance Burst (add-on)</h2>
+        <p class="fine" style="margin-top:-4px">Enterprise add-on that lifts the Authentication API limit above ${base} RPS for up to 48 hours a month, counted in 1-minute intervals.</p>
+        <label class="f" for="pb-mult">Add-on multiplier</label>
+        <select id="pb-mult">${[2, 3, 4].map((m) => `<option value="${m}" ${m === pbMult ? 'selected' : ''}>${m}x → ${base * m} RPS peak</option>`).join('')}</select>
+        <label class="f" for="pb-used">1-minute intervals used this month</label><input type="number" id="pb-used" min="0" max="${total}" value="${used}">
+        <div class="meter"><i class="${left === 0 ? 'over' : 'b'}" style="width:${Math.min(100, used / total * 100)}%"></i></div>
+        <div class="metertxt"><span>${fmt(used)} used (${fmt1(used / 60)} h)</span><span>${fmt(left)} left of ${fmt(total)} (${fmt1(left / 60)} h)</span></div>
+        <p class="fine" style="margin-top:10px">When traffic exceeds ${base} RPS one interval is deducted and you can run at up to <b>${peak} RPS</b> for that whole minute. Each deduction writes an <code>appi</code> tenant log event.
+        Once spent, you're back to ${base} RPS. Doesn't extend the Management API.</p>`;
+      $('pb-mult').addEventListener('change', (e) => { pbMult = +e.target.value; renderBurst(); });
+      $('pb-used').addEventListener('input', (e) => { pbUsed = Math.max(0, Math.min(total, +e.target.value || 0)); renderBurst(); const x = $('pb-used'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); });
+    } else if (p.peak) {
+      const total = p.peak.hours, used = pbUsed === null ? 20 : Math.min(pbUsed, total), left = total - used;
+      c.innerHTML = `<h2>Private Performance Burst</h2>
+        <p class="fine" style="margin-top:-4px">Base capacity of <b>${fmt(rps(p.auth))} RPS</b> all month, with peak capacity of <b>${fmt(p.peak.rate)} RPS</b> for up to ${total} hours a month.</p>
+        <label class="f" for="pb-used">Peak hours consumed this month</label><input type="number" id="pb-used" min="0" max="${total}" value="${used}">
+        <div class="meter"><i class="${left === 0 ? 'over' : 'b'}" style="width:${used / total * 100}%"></i></div>
+        <div class="metertxt"><span>${used} h used</span><span>${left} h left of ${total}</span></div>
+        <p class="fine" style="margin-top:10px">When Authentication traffic crosses the base limit, <b>one hour</b> is deducted and you can stay at the elevated rate for that whole contiguous hour.
+        When the allowance is gone you're rate limited to base capacity until the next month.</p>`;
+      $('pb-used').addEventListener('input', (e) => { pbUsed = Math.max(0, Math.min(total, +e.target.value || 0)); renderBurst(); const x = $('pb-used'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); });
+    } else {
+      c.innerHTML = `<h2>Performance burst options</h2>
+        <p>No burst offering is documented for <b>${p.name}</b>.</p>
+        <ul class="fine" style="padding-left:18px;margin:0"><li><b>Enterprise (public):</b> Public Performance Burst add-on — 200 / 300 / 400 RPS for up to 48 h a month.</li>
+        <li><b>Private Cloud 30x Burst and 60x Burst (AWS):</b> base is half the peak; peak (3,000 / 6,000 RPS) for up to 80 h a month.</li></ul>`;
+    }
+  }
+
+  /* --- concurrency --- */
+  let cc = { actions: 2, rps: 400, ms: 250 };
+  function renderConc() {
+    const p = plan(), exp = cc.actions * cc.rps * cc.ms / 1000, lim = p.conc;
+    $('conc-card').innerHTML = `<h2>Extensibility concurrency check</h2>
+      <p class="fine" style="margin-top:-4px">Auth0 also caps <i>in-flight</i> requests across Actions, hooks, rules, custom DB connections and extensions. Concurrency ≈ actions × requests/s × latency.</p>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+        <div><label class="f" for="cc-a">Post-login Actions</label><input type="number" id="cc-a" min="0" value="${cc.actions}"></div>
+        <div><label class="f" for="cc-r">Login RPS</label><input type="number" id="cc-r" min="0" value="${cc.rps}"></div>
+        <div><label class="f" for="cc-l">Latency (ms)</label><input type="number" id="cc-l" min="0" value="${cc.ms}"></div></div>
+      <div class="stats" style="margin-top:14px">
+        <div class="stat"><div class="k">Expected concurrency</div><div class="v">${fmt(exp)}</div></div>
+        <div class="stat"><div class="k">${p.name} limit</div><div class="v">${lim ? fmt(lim) : '<small>not listed</small>'}</div></div></div>
+      ${lim ? `<div class="meter"><i class="${exp > lim ? 'over' : ''}" style="width:${Math.min(100, exp / lim * 100)}%"></i></div>
+      <div>${exp > lim ? `<span class="pill bad">Over by ${fmt(exp - lim)}</span> New requests error until in-flight ones complete — set sensible timeouts on external calls.`
+        : `<span class="pill ok">${fmt1(exp / lim * 100)}% of limit</span>`}</div>` : ''}
+      <p class="fine" style="margin-top:8px">Docs example: 2 Actions × 400 RPS × 250 ms = 200.</p>`;
+    [['cc-a', 'actions'], ['cc-r', 'rps'], ['cc-l', 'ms']].forEach(([id, k]) => $(id).addEventListener('input', (e) => {
+      cc[k] = Math.max(0, +e.target.value || 0); renderConc(); const x = $(id); x.focus(); x.setSelectionRange(x.value.length, x.value.length);
+    }));
+  }
+
+  /* --- capacity vs limits (private) --- */
+  function renderCap() {
+    const p = plan(), c = $('cap-card');
+    if (!isPrivate(p)) {
+      c.innerHTML = `<h2>Rate limit vs real capacity</h2><p>A rate limit is the most Auth0 will <i>accept</i>; it isn't a promise about what a given flow can sustain.
+        Private Cloud documents benchmark capacity too — pick a Private Cloud tier to compare.</p>`;
+      return;
+    }
+    const lim = rps(p.auth), peak = p.peak ? p.peak.rate : lim;
+    const rows = [['Authentication API limit' + (p.peak ? ' (base)' : ''), lim], p.peak ? ['Peak limit (limited hours)', peak] : null, p.envLoad ? ['Load-test capacity', p.envLoad] : null, p.ropg ? ['Resource Owner Password Flow capacity', p.ropg] : null].filter(Boolean);
+    const m = Math.max(...rows.map((r) => r[1]));
+    c.innerHTML = `<h2>Rate limit vs documented capacity</h2>
+      <p class="fine" style="margin-top:-4px">For Private Cloud the environment's limit is the highest load Auth0 commits to meeting SLAs under, and capacity depends on the flows you run.</p>` +
+      rows.map(([k, v]) => `<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><span>${k}</span><b>${fmt(v)} RPS</b></div>
+        <div class="meter" style="height:12px;margin:4px 0"><i class="${k.startsWith('Auth') ? '' : 'b'}" style="width:${v / m * 100}%"></i></div></div>`).join('') +
+      `<p class="fine">Capacity figures are guidelines. Load-test capacity ramps at 100 RPS/min (100 RPS/sec for 100x); sudden jumps (e.g. 100 → 1,000 RPS in seconds) can cause latency while the environment scales.</p>`;
+  }
+
+  /* ======================================================================
+     TAB 2 — TOKEN BUCKET ENGINE
+     ====================================================================== */
+  const BASE_TS = 1675452600;
+  const SCEN = {
+    second: { endpoint: '/ratelimitexample', burst: 5, rate: 10, unit: 'second', unitSec: 1, g: 1000, windows: [6, 6, 1],
+      boundary: ['T0', 'T1s', 'T2s', 'T3s'], refillText: '10 tokens / second' },
+    minute: { endpoint: '/ratelimitexample2', burst: 5, rate: 6, unit: 'minute', unitSec: 60, g: 60, windows: [6, 6, 1],
+      boundary: ['T0', 'T+1min', 'T+2min', 'T+3min'], refillText: '6 tokens / minute' }
+  };
+  let tb = { ex: 'second', model: 'fixed', sched: 'tight', idx: 0, timer: null, states: [] };
+  const tl = (sc, t) => sc.unit === 'second' ? `T+${t.toFixed(2)}s` : `T+${Math.round(t * 60)}s`;
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+
+  function buildSteps(sc, model, sched) {
+    const S = [], tokR = (x) => Math.round(x * 100) / 100;
+    let tokens = sc.burst, last = 0, n = 0, hist = [], logs = [], traj = [{ t: 0, v: tokens }], warned = false;
+    const push = (o) => S.push(Object.assign({ hist: hist.slice(), logs: logs.slice(), traj: traj.slice(), tokens }, o));
+    push({ kind: 'intro', t: 0, prev: tokens, win: 0, title: 'Setup: a full bucket',
+      html: `<p><code>${sc.endpoint}</code> has a <b>burst limit of ${sc.burst}</b> (the bucket size) and a <b>sustained rate limit of ${sc.rate} requests per ${sc.unit}</b>.</p>` +
+        (model === 'fixed'
+          ? `<p>The bucket starts with ${sc.burst} tokens and each request spends one. At the top of each ${sc.unit} Auth0 adds ${sc.rate} tokens in one go — a <i>fixed window</i> — but the bucket can <b>never hold more than ${sc.burst}</b>, so tokens ${sc.rate} − ${sc.burst} = ${sc.rate - sc.burst} are wasted each time.</p>`
+          : `<p>The bucket starts with ${sc.burst} tokens and each request spends one. Instead of a lump at the top of the ${sc.unit}, tokens trickle back <b>continuously</b> at ${sc.rate} per ${sc.unit} — added by ${sc.unit === 'second' ? 'the millisecond' : 'the second'} — never beyond ${sc.burst}.</p>`) +
+        `<p class="note">Press “Send first request” to begin.${sched === 'spread' ? ' Requests are evenly spaced through each window.' : ' Each window’s requests arrive in a tight burst as it opens.'}</p>` });
+
+    sc.windows.forEach((count, w) => {
+      warned = model === 'fixed' ? false : warned;
+      for (let i = 0; i < count; i++) {
+        const t = sched === 'tight' ? w : w + i / count;
+        if (i === 0 && w > 0 && model === 'fixed') {
+          const prev = tokens, raw = tokens + sc.rate; tokens = Math.min(sc.burst, raw); last = t;
+          traj.push({ t, v: prev }, { t, v: tokens });
+          push({ kind: 'refill', t, prev, win: w, title: `${sc.boundary[w]}: the window rolls over, bucket refilled`,
+            html: `<p>A new ${sc.unit} begins. Auth0 adds ${sc.rate} tokens to a bucket holding ${prev}, giving ${raw} — capped at the burst limit of <b>${sc.burst}</b>${raw - tokens ? `, so ${plural(raw - tokens, 'token')} ${raw - tokens > 1 ? 'are' : 'is'} discarded` : ''}.</p>
+              <p>Unspent capacity does <i>not</i> accumulate beyond the burst limit.</p>` });
+        }
+        let added = 0;
+        if (model === 'cont') {
+          let e = Math.max(0, t - last); e = Math.floor(e * sc.g + 1e-9) / sc.g;
+          if (e > 0) {
+            const raw = tokens + sc.rate * e;
+            if (raw > sc.burst && tokens < sc.burst) traj.push({ t: last + (sc.burst - tokens) / sc.rate, v: sc.burst });
+            const nt = Math.min(sc.burst, raw); added = nt - tokens; tokens = nt; last += e; traj.push({ t, v: tokens });
+          }
+        }
+        n++; const before = tokens, reset = model === 'fixed' ? BASE_TS + sc.unitSec * (w + 1) : BASE_TS + Math.ceil(t * sc.unitSec + (before >= 1 ? 1 : 1 - before) / (sc.rate / sc.unitSec));
+        const ok = tokens >= 1 - 1e-9;
+        if (ok) tokens -= 1;
+        traj.push({ t, v: tokens });
+        hist = hist.concat([{ n, t, status: ok ? 200 : 429, after: tokens }]);
+        const gap = model === 'cont' && n > 1 ? `<p class="note">Since the previous request, Auth0 added <b>${tokR(added)}</b> token${tokR(added) === 1 ? '' : 's'} (${sc.rate}/${sc.unit} × elapsed time) → bucket held ${tokR(before)}.</p>` : '';
+        let extra = '';
+        if (ok) {
+          const warnNow = model === 'fixed' ? (sc.burst - tokens) / sc.burst >= 0.8 : tokens <= sc.burst * 0.2;
+          if (model === 'cont' && tokens >= sc.burst * 0.5) warned = false;
+          if (!warned && warnNow) {
+            warned = true;
+            logs = logs.concat([{ type: 'warn', text: 'api_limit_warning', detail: `request ${n}: ≥ 80% of this bucket's tokens consumed`, step: S.length }]);
+            extra = `<p><span class="pill warn">api_limit_warning</span> 80% or more of the bucket's tokens are now consumed, so Auth0 writes a warning to the tenant logs. This is your early signal.</p>`;
+          }
+          const left = tokens < 1 ? '<b>The bucket is effectively empty.</b> A request right now would be rejected.' : `${tokR(tokens)} token${tokR(tokens) === 1 ? '' : 's'} left.`;
+          push({ kind: 'req', t, prev: before, win: w, n, status: 200, reset, title: `Request ${n} → 200 OK` + (model === 'cont' ? ` <span class="pill mute">${tl(sc, t)}</span>` : ''),
+            html: `${gap}<p>Request ${n} finds ${tokR(before)} token${tokR(before) === 1 ? '' : 's'}, spends one and is served. ${left}</p>${extra}` });
+        } else {
+          logs = logs.concat([{ type: 'bad', text: 'api_limit', detail: `request ${n}: rate limit exceeded for this bucket`, step: S.length }]);
+          push({ kind: 'req', t, prev: before, win: w, n, status: 429, reset, title: `Request ${n} → 429 Too Many Requests` + (model === 'cont' ? ` <span class="pill mute">${tl(sc, t)}</span>` : ''),
+            html: `${gap}<p>Request ${n} finds only <b>${tokR(before)}</b> tokens — less than the one it needs. Auth0 rejects it immediately with <span class="pill bad">HTTP 429</span>; it isn't queued or delayed, and a rejected request doesn't spend a token.</p>
+              <p>An <span class="pill bad">api_limit</span> event is written to the tenant logs and <code>x-ratelimit-remaining</code> reads <code>0</code>. More tokens arrive ${model === 'fixed' ? `at <code>x-ratelimit-reset</code> (${sc.boundary[w + 1]})` : `continuously — about one every ${sc.unit === 'second' ? Math.round(1000 / sc.rate) + ' ms' : Math.round(60 / sc.rate) + ' s'}`}.</p>` });
+        }
+      }
+    });
+    const ok = hist.filter((h) => h.status === 200).length, bad = hist.filter((h) => h.status === 429);
+    push({ kind: 'outro', t: sc.windows.length - 1, prev: tokens, win: sc.windows.length - 1, title: 'Recap',
+      html: `<ul style="margin:0 0 0 18px;padding:0"><li><b>${ok}</b> of ${hist.length} requests were served; ${bad.length ? `<b>${bad.length}</b> got a 429 (request${bad.length > 1 ? 's' : ''} ${bad.map((b) => b.n).join(', ')})` : '<b>none</b> were rate limited'}.</li>` +
+        (model === 'fixed'
+          ? `<li>Each window the bucket was topped back up to ${sc.burst} — never more — so the ${sc.rate} tokens “promised” per ${sc.unit} are not all usable in one go.</li>${sched === 'spread' ? `<li>Even with requests spread out, the whole refill only lands at the window boundary, so late requests in a window still hit an empty bucket.</li>` : ''}`
+          : `<li>Tokens returned continuously, so what matters is the <i>rate</i> you send at: bursts above ${sc.burst} are rejected, but anything at or below ${sc.rate} per ${sc.unit} on average keeps flowing.${sched === 'tight' ? ' A tight burst at the top of each window behaves the same as the fixed window.' : ''}</li>`) +
+        `<li>To stay under the limit, watch <code>x-ratelimit-remaining</code> and <code>x-ratelimit-reset</code>, alert on <code>api_limit_warning</code>, and back off until the reset after a 429.</li></ul>` });
+    return S;
+  }
+
+  function tbRebuild() { tbStop(); const sc = SCEN[tb.ex]; tb.states = buildSteps(sc, tb.model, tb.sched); tb.idx = 0; tbStatic(); tbRender(); }
+  function tbStatic() {
+    const sc = SCEN[tb.ex];
+    $('tb-slots').innerHTML = Array.from({ length: sc.burst }, () => '<div class="slot"></div>').join('');
+  }
+  function tbChart(s, sc) {
+    const W = 640, H = 230, pl = 36, pr = 14, pt = 22, pb = 30, xm = 3.15;
+    const X = (t) => pl + t / xm * (W - pl - pr), Y = (v) => pt + (1 - v / sc.burst) * (H - pt - pb);
+    let g = '';
+    for (let v = 0; v <= sc.burst; v++) g += `<line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${pl - 8}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+    for (let w = 0; w < 4; w++) g += `<line x1="${X(w)}" x2="${X(w)}" y1="${pt}" y2="${H - pb}" stroke="var(--line-strong)" stroke-dasharray="${tb.model === 'fixed' ? '4 3' : '1 4'}"/><text x="${X(w)}" y="${H - pb + 16}" text-anchor="middle">${sc.boundary[w]}</text>`;
+    const pts = s.traj.slice(); const lastT = s.kind === 'intro' ? 0 : s.t;
+    let path = pts.map((p, i) => (i ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ');
+    if (s.kind !== 'outro' && s.kind !== 'intro') { const lp = pts[pts.length - 1]; path += ` L${X(lp.t).toFixed(1)} ${Y(lp.v).toFixed(1)}`; }
+    const groups = {}; let m = '';
+    s.hist.forEach((h) => {
+      const k = h.t.toFixed(4); groups[k] = (groups[k] || 0); const dx = groups[k]++ * 17;
+      const cx = X(h.t) + dx, cy = Y(Math.max(0, h.after)), cur = s.kind === 'req' && h.n === s.n;
+      const col = h.status === 200 ? 'var(--ok)' : 'var(--bad)', bg = h.status === 200 ? 'var(--ok-bg)' : 'var(--bad-bg)';
+      m += `<g><title>Request ${h.n}: ${h.status}</title><circle cx="${cx}" cy="${cy}" r="${cur ? 9.5 : 8}" fill="${bg}" stroke="${cur ? 'var(--ink)' : col}" stroke-width="${cur ? 2.2 : 1.5}"/>
+        <text x="${cx}" y="${cy + 3.5}" text-anchor="middle" style="font-size:9.5px;font-weight:600;fill:${col}">${h.n}</text></g>`;
+    });
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Token bucket level over time with requests marked">${g}
+      <path d="${path}" fill="none" stroke="var(--token)" stroke-width="2.4" stroke-linejoin="round"/>${m}
+      <text x="${pl - 28}" y="${pt - 10}" style="font-size:10px">tokens in bucket</text></svg>`;
+  }
+  function tbRender() {
+    const sc = SCEN[tb.ex], S = tb.states, s = S[tb.idx], last = S.length - 1;
+    $('tb-bar').style.width = (tb.idx / last * 100) + '%';
+    $('tb-stepno').textContent = `Step ${tb.idx} of ${last}` + (s.n ? ` · request ${s.n}` : '');
+    $('tb-prev').disabled = tb.idx === 0; $('tb-next').disabled = tb.idx === last;
+    const nx = S[tb.idx + 1];
+    $('tb-next').textContent = tb.idx === 0 ? 'Send first request →' : tb.idx === last - 1 ? 'Recap →' : nx && nx.kind === 'refill' ? 'Next window →' : 'Next request →';
+    $('tb-narr').innerHTML = `<h3>${s.title}</h3>${s.html}`;
+    const slots = $('tb-slots').children;
+    for (let i = 0; i < slots.length; i++) {
+      const v = s.tokens, full = v >= i + 1 - 1e-9, part = !full && v > i + 1e-9, was = s.prev >= i + 1 - 1e-9;
+      slots[i].classList.toggle('full', full); slots[i].classList.toggle('part', part);
+      if (part) slots[i].style.setProperty('--f', Math.min(1, v - i));
+      slots[i].classList.toggle('pulse', full !== was && s.kind !== 'intro');
+    }
+    setTimeout(() => [...slots].forEach((e) => e.classList.remove('pulse')), 350);
+    const shown = Math.round(s.tokens * 10) / 10;
+    $('tb-count').innerHTML = `${tb.model === 'fixed' ? Math.floor(s.tokens + 1e-9) : shown}<small> / ${sc.burst} tokens</small>`;
+    $('tb-meta').innerHTML = `<span>Burst limit (bucket size): <b>${sc.burst}</b></span><span>Sustained rate: <b>${sc.refillText}</b></span>` +
+      `<span>Refill: <b>${tb.model === 'fixed' ? `fixed window, top of each ${sc.unit}` : `continuous, by the ${sc.unit === 'second' ? 'millisecond' : 'second'}`}</b></span>`;
+    $('tb-chart').innerHTML = tbChart(s, sc);
+    $('tb-chartnote').textContent = tb.model === 'fixed' ? 'Dashed lines: window boundaries where the bucket is topped up.' : 'The line climbs steadily between requests as tokens trickle back.';
+    if (s.kind === 'req') {
+      const ok = s.status === 200;
+      $('tb-http').innerHTML = `<span class="dim">→ </span>GET ${sc.endpoint}\n<span class="dim">← </span><span class="st${s.status}">HTTP/1.1 ${ok ? '200 OK' : '429 Too Many Requests'}</span>\n` +
+        `x-ratelimit-limit: ${sc.burst}\n<span class="${ok ? '' : 'hl'}">x-ratelimit-remaining: ${Math.max(0, Math.floor(s.tokens + 1e-9))}</span>\nx-ratelimit-reset: ${s.reset}\n` +
+        `<span class="dim">\n# limit = bucket size; remaining = whole tokens left;\n# reset = UNIX time (s) when more tokens are added</span>`;
+    } else if (s.kind === 'refill') {
+      $('tb-http').innerHTML = `<span class="dim">No request in flight.\n\nServer-side: bucket ${s.prev} → ${s.tokens}\nNext response will show:\n</span>x-ratelimit-remaining: ${s.tokens - 1}`;
+    } else {
+      $('tb-http').innerHTML = `<span class="dim">${s.kind === 'intro' ? 'No request sent yet.\n\n' : 'All requests sent.\n\n'}Each response from an endpoint with a rate limit policy carries three headers:\n  x-ratelimit-limit\n  x-ratelimit-remaining\n  x-ratelimit-reset</span>`;
+    }
+    $('tb-log').innerHTML = s.logs.length ? s.logs.slice().reverse().map((l) => `<li class="${l.step === tb.idx ? 'new' : ''}"><span class="pill ${l.type}">${l.text}</span><span>${l.detail}</span></li>`).join('') : '<li class="empty">Nothing logged yet.</li>';
+  }
+  function tbRenderPlan() {
+    const p = plan(), a = p.auth, b = a.burst, r = rps(a);
+    $('tb-plan').innerHTML = `<p style="margin-bottom:8px">For <b>${p.name}</b> the Authentication API bucket holds <b>${fmt(b)}</b> tokens and refills at <b>${fmt(a.rate)} per ${perTxt(a)}</b>${a.per === 60 ? ` (≈ ${fmt1(r)} per second)` : ''}.
+      ${b >= r * 1 && a.per === 1 && b === a.rate ? `Here <b>burst = sustained</b>, so under a fixed window the whole bucket refills each second; under continuous refill it takes a full second to go from empty to full.` :
+        a.per === 60 ? `Because the sustained limit is per-minute, the policy page says tokens are added on a second basis (≈ ${fmt1(r)} each second).` : ''}</p>
+      <div class="stats"><div class="stat"><div class="k">Instant burst you can absorb</div><div class="v">${fmt(b)}</div><div class="s">requests from a full bucket</div></div>
+      <div class="stat"><div class="k">Then sustained</div><div class="v">${fmt1(r)}<small> / s</small></div><div class="s">tokens returning each second</div></div>
+      <div class="stat"><div class="k">Time to refill from empty</div><div class="v">${fmt1(b / r)}<small> s</small></div><div class="s">continuous model</div></div></div>`;
+  }
+  function tbGo(i) { tb.idx = Math.max(0, Math.min(tb.states.length - 1, i)); tbRender(); if (tb.idx === tb.states.length - 1) tbStop(); }
+  function tbStop() { if (tb.timer) { clearInterval(tb.timer); tb.timer = null; } $('tb-play').textContent = '▶ Auto-play'; }
+  function tbPlay() { if (tb.timer) return tbStop(); if (tb.idx === tb.states.length - 1) tbGo(0); $('tb-play').textContent = '⏸ Pause'; tb.timer = setInterval(() => tbGo(tb.idx + 1), 1500); }
+  function segBind(id, key, cb) {
+    $(id).querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      $(id).querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); cb(b.dataset.v);
+    }));
+  }
+  segBind('tb-ex', 'ex', (v) => { tb.ex = v; tbRebuild(); });
+  segBind('tb-model', 'model', (v) => { tb.model = v; tbRebuild(); });
+  segBind('tb-sched', 'sched', (v) => { tb.sched = v; tbRebuild(); });
+  $('tb-next').addEventListener('click', () => { tbStop(); tbGo(tb.idx + 1); });
+  $('tb-prev').addEventListener('click', () => { tbStop(); tbGo(tb.idx - 1); });
+  $('tb-reset').addEventListener('click', () => { tbStop(); tbGo(0); });
+  $('tb-play').addEventListener('click', tbPlay);
+
+  /* ======================================================================
+     TAB 3 — UNIVERSAL LOGIN FLOW MODEL
+     ====================================================================== */
+  const FLOWS = {
+    ul: [['pw', 'Login — username / password', 5], ['idp', 'Login — 3rd-party IdP (social / work)', 6], ['sso', 'Login — Auth0 session already exists', 1], ['signup', 'Signup — username / password', 6]],
+    cl: [['pw', 'Login — username / password', 8], ['idp', 'Login — 3rd-party IdP (social / work)', 8], ['sso', 'Login — Auth0 session already exists', 2], ['signup', 'Signup — username / password', 8]]
+  };
+  const MODS = {
+    ul: [['idfirst', 'ID First', 2, 'Identifier screen before the credentials screen'], ['mfa', 'MFA', 2, 'per factor', true], ['otp', 'OTP', 2, 'One-time password for authentication'],
+      ['ent', 'Enterprise login', 1, 'SAML, OIDC, LDAP…'], ['cc', 'Client credentials', 1, 'Machine-to-machine; applies even with Actions'], ['cdb', 'Custom database connection', 2, 'Docs: two extra Authentication API calls per flow']],
+    cl: [['sms', 'SMS authentication only', 7, 'SMS as the primary method'], ['native', 'Native social login', 1, 'e.g. Google, Facebook'], ['redir', 'Redirects', 1, 'Additional redirects during authentication'], ['cdb', 'Custom database connection', 2, 'Docs: two extra Authentication API calls per flow']]
+  };
+  const ul = { exp: 'ul', flow: 'pw', mods: {}, think: 6, idx: 0, timer: null, steps: [] };
+
+  function buildFlow(cfg) {
+    const st = [], T = cfg.think;
+    const add = (o) => st.push(Object.assign({ counted: true, dt: 0.25, tags: [], from: 'b', to: 'x' }, o));
+    const prm = (kind) => kind === 'get' ? ['ulget', 'ulglobal'] : ['ulpost', 'ulglobal'];
+    if (cfg.exp === 'cl') {
+      const base = FLOWS.cl.find((f) => f[0] === cfg.flow)[2]; let total = base;
+      const extras = [];
+      MODS.cl.forEach((m) => { if (cfg.mods[m[0]]) { total += m[2]; extras.push([m[1], m[2]]); } });
+      const mid = Math.floor(total / 2), labels = Array(base).fill('Classic Login flow'); extras.forEach(([nm, c]) => { for (let i = 0; i < c; i++) labels.push(nm); });
+      for (let i = 0; i < total; i++) add({ id: 'c' + i, kind: 'req', from: i % 3 === 0 ? 'b' : (i % 3 === 1 ? 'a' : 'b'), to: 'x', m: 'REQ', p: `Authentication API request ${i + 1}`, dt: i === 0 ? 0 : (i === mid ? T : 0.3), human: i === mid,
+        title: `Request ${i + 1} of ${total}`, desc: `${labels[i]}. The docs give a total of ${total} Authentication API requests for this Classic Login configuration but don't itemise them, so this step is a placeholder${i === mid ? ' (shown with a person-sized pause where the user is on the login form)' : ''}.`, tags: ['unit'] });
+    } else {
+      const f = cfg.flow, mods = cfg.mods;
+      add({ id: 'authorize', from: 'b', to: 'x', m: 'GET', p: '/authorize', dt: 0, title: f === 'sso' ? 'The app sends the browser to /authorize — and the user already has an Auth0 session' : 'The app redirects the browser to /authorize',
+        desc: f === 'sso' ? 'Your app sends the user to Auth0 with client_id, redirect_uri, scope, state and a PKCE challenge. Auth0 recognises the SSO session cookie, so it can issue an authorization code immediately and redirect straight back. No login screen is shown. The docs count this whole flow as <b>1</b> request.'
+          : `Your app sends the user to Auth0 with client_id, redirect_uri, scope, state${f === 'signup' ? ', <code>screen_hint=signup</code>' : ''} and a PKCE challenge. There is no session yet, so Auth0 redirects the browser on to a Universal Login prompt.` });
+      if (f !== 'sso') {
+        if (mods.idfirst) {
+          add({ id: 'id-get', from: 'b', to: 'x', m: 'GET', p: '/u/login/identifier?state=…', title: 'Identifier prompt is rendered (ID First)', desc: 'With Identifier First the user is first asked only for their email / username, so the credentials screen comes later.', tags: prm('get') });
+          add({ id: 'id-post', from: 'b', to: 'x', m: 'POST', p: '/u/login/identifier?state=…', human: true, dt: T, title: 'User submits their identifier', desc: 'Auth0 works out how this user signs in (password, social, enterprise…) and redirects to the matching prompt.', tags: prm('post') });
+        }
+        if (f === 'pw') {
+          add({ id: 'p-get', from: 'b', to: 'x', m: 'GET', p: mods.idfirst ? '/u/login/password?state=…' : '/u/login?state=…', title: 'The login prompt is rendered', desc: 'The browser follows the redirect and Universal Login renders the credentials form.', tags: prm('get') });
+          add({ id: 'p-post', from: 'b', to: 'x', m: 'POST', p: mods.idfirst ? '/u/login/password?state=…' : '/u/login?state=…', human: true, dt: T, title: 'The user submits their credentials', desc: 'After a human pause to type, the form is submitted. Auth0 checks the credentials and redirects to /authorize/resume.', tags: prm('post') });
+        } else if (f === 'idp') {
+          add({ id: 'p-get', from: 'b', to: 'x', m: 'GET', p: '/u/login?state=…', title: 'The login prompt is rendered', desc: 'Universal Login shows the available connections, e.g. “Continue with Google”.', tags: prm('get') });
+          add({ id: 'p-post', from: 'b', to: 'x', m: 'POST', p: '/u/login?state=…', human: true, dt: T, title: 'The user picks a social / work identity provider', desc: 'The choice is posted with the connection name and Auth0 redirects the browser to the provider.', tags: prm('post') });
+          add({ id: 'ext', kind: 'external', counted: false, human: true, dt: T * 1.5, title: 'The user signs in at the identity provider', desc: 'This happens on the provider’s own site, so it is <b>not</b> a request to Auth0 and spends no tokens, but it takes a person time.' });
+          add({ id: 'cb', from: 'b', to: 'x', m: 'GET', p: '/login/callback?code=…&state=…', dt: 0.3, title: 'The provider redirects back to Auth0', desc: 'Auth0 exchanges the provider’s code, builds the user profile and links or creates the user.' });
+        } else if (f === 'signup') {
+          add({ id: 'p-get', from: 'b', to: 'x', m: 'GET', p: '/u/signup?state=…', title: 'The signup prompt is rendered', desc: 'Universal Login shows the sign-up form.', tags: prm('get') });
+          add({ id: 'p-post', from: 'b', to: 'x', m: 'POST', p: '/u/signup?state=…', human: true, dt: T * 1.3, title: 'The user submits the signup form', desc: 'Auth0 creates the user in the database connection and continues the original authorization request.', tags: prm('post') });
+          add({ id: 'su', kind: 'req', from: 'x', to: 'x', m: '…', p: '(not itemised in the docs)', dt: 0.2, title: 'Another counted request', desc: 'The docs count <b>6</b> Authentication API requests for a signup but only five are obvious from the standard sequence, so this placeholder stands in for the other one.', tags: ['unit'] });
+        }
+        if (mods.cdb) { add({ id: 'cdb1', kind: 'req', from: 'x', to: 'x', m: '…', p: 'Custom DB script call 1', dt: 0.2, title: 'Custom database connection (1 of 2)', desc: 'The docs say custom database connections add two Authentication API calls to each flow. Auth0 invokes your database scripts (e.g. login, get user) during authentication.', tags: ['unit'] });
+          add({ id: 'cdb2', kind: 'req', from: 'x', to: 'x', m: '…', p: 'Custom DB script call 2', dt: 0.2, title: 'Custom database connection (2 of 2)', desc: 'Second additional call. Slow scripts also add latency and consume extensibility concurrency.', tags: ['unit'] }); }
+        if (mods.ent) add({ id: 'ent', from: 'b', to: 'x', m: 'POST', p: '/login/callback', dt: 0.4, title: 'Enterprise connection callback', desc: 'Authentication through an enterprise connection (SAML, OIDC, LDAP…) comes back to Auth0, adding <b>+1</b>.' });
+        if (mods.otp) {
+          add({ id: 'otp-get', from: 'b', to: 'x', m: 'GET', p: '/u/…-challenge (OTP prompt)', title: 'One-time-password prompt is rendered', desc: 'OTP adds a prompt for a one-time code (+2 with the submit).', tags: prm('get') });
+          add({ id: 'otp-post', from: 'b', to: 'x', m: 'POST', p: '/u/…-challenge (OTP prompt)', human: true, dt: T * 1.5, title: 'User enters the one-time code', desc: 'Waiting for a code to arrive and be typed makes this one of the slower human steps.', tags: prm('post') });
+        }
+        const mf = Math.max(0, Math.min(5, +mods.mfa || 0));
+        for (let k = 1; k <= mf; k++) {
+          add({ id: 'mfa-get' + k, from: 'b', to: 'x', m: 'GET', p: '/u/mfa-otp-challenge?state=…', title: `MFA challenge (factor ${k}) is rendered`, desc: 'Multi-factor authentication adds <b>+2 per factor</b>: one to show the challenge and one to submit the answer.', tags: prm('get') });
+          add({ id: 'mfa-post' + k, from: 'b', to: 'x', m: 'POST', p: '/u/mfa-otp-challenge?state=…', human: true, dt: T * 1.5, title: `User answers the MFA challenge (factor ${k})`, desc: 'Finding the authenticator app and typing the code takes longer than a typical screen.', tags: prm('post') });
+        }
+        add({ id: 'resume', from: 'b', to: 'x', m: 'GET', p: '/authorize/resume?state=…', dt: 0.2, title: 'The browser resumes the original authorization request', desc: 'Auth0 now knows who the user is, creates the session and redirects the browser to your app’s callback with an authorization <code>code</code>.' });
+        add({ id: 'token', from: 'a', to: 'x', m: 'POST', p: '/oauth/token', dt: 0.3, title: 'Your app exchanges the code for tokens', desc: 'Your backend calls the token endpoint with the code and PKCE verifier and receives the ID, access and (optionally) refresh tokens. This is a server-to-server call, not made by the browser.' });
+      } else {
+        if (mods.idfirst) { add({ id: 'id-get', m: 'GET', p: '/u/login/identifier?state=…', title: 'Identifier prompt (ID First)', desc: 'Modifier from the docs table, +2 with the submit.', tags: prm('get') });
+          add({ id: 'id-post', m: 'POST', p: '/u/login/identifier?state=…', human: true, dt: T, title: 'User submits identifier', desc: '', tags: prm('post') }); }
+        if (mods.cdb) { add({ id: 'cdb1', kind: 'req', from: 'x', to: 'x', m: '…', p: 'Custom DB script call 1', title: 'Custom database connection (1 of 2)', desc: 'Two additional Authentication API calls per flow, per the docs.', tags: ['unit'] }); add({ id: 'cdb2', kind: 'req', from: 'x', to: 'x', m: '…', p: 'Custom DB script call 2', title: 'Custom database connection (2 of 2)', desc: '', tags: ['unit'] }); }
+        if (mods.ent) add({ id: 'ent', m: 'POST', p: '/login/callback', title: 'Enterprise connection callback', desc: 'Adds +1.' });
+        if (mods.otp) { add({ id: 'otp-get', m: 'GET', p: '/u/…-challenge (OTP prompt)', title: 'OTP prompt', desc: '+2 with the submit.', tags: prm('get') }); add({ id: 'otp-post', m: 'POST', p: '/u/…-challenge (OTP prompt)', human: true, dt: T * 1.5, title: 'User enters the one-time code', desc: '', tags: prm('post') }); }
+        const mf = Math.max(0, Math.min(5, +mods.mfa || 0));
+        for (let k = 1; k <= mf; k++) { add({ id: 'mfa-get' + k, m: 'GET', p: '/u/mfa-otp-challenge?state=…', title: `MFA challenge (factor ${k})`, desc: '+2 per factor.', tags: prm('get') }); add({ id: 'mfa-post' + k, m: 'POST', p: '/u/mfa-otp-challenge?state=…', human: true, dt: T * 1.5, title: `User answers MFA (factor ${k})`, desc: '', tags: prm('post') }); }
+      }
+      if (mods.cc) add({ id: 'cc', from: 'a', to: 'x', m: 'POST', p: '/oauth/token (client_credentials)', dt: 0.5, title: 'Machine-to-machine token request', desc: 'Client credentials grants have no user and no screens. The docs add <b>+1</b> universally, even where Actions are used.' });
+    }
+    let t = 0; st.forEach((s, i) => { t += i === 0 ? 0 : s.dt; s.t = t; s.i = i; });
+    let c = 0; st.forEach((s) => { if (s.counted) c++; s.count = c; });
+    return st;
+  }
+  const flowTotal = (steps) => steps.filter((s) => s.counted).length;
+  const flowDuration = (steps) => steps.length ? steps[steps.length - 1].t : 0;
+  function docsTotal(cfg) {
+    let n = FLOWS[cfg.exp].find((f) => f[0] === cfg.flow)[2];
+    MODS[cfg.exp].forEach((m) => { if (cfg.mods[m[0]]) n += m[2] * (m[4] ? Math.max(0, Math.min(5, +cfg.mods[m[0]] || 0)) : 1); });
+    return n;
+  }
+
+  function ulBuildConfigUI() {
+    const keep = ul.flow;
+    $('ul-flow').innerHTML = FLOWS[ul.exp].map((f) => `<option value="${f[0]}" ${f[0] === keep ? 'selected' : ''}>${f[1]} (${f[2]})</option>`).join('');
+    ul.flow = $('ul-flow').value;
+    $('ul-mods').innerHTML = MODS[ul.exp].map((m) => `<label class="check">
+      <input type="${m[4] ? 'number' : 'checkbox'}" data-k="${m[0]}" ${m[4] ? `min="0" max="5" value="${ul.mods[m[0]] || 0}"` : (ul.mods[m[0]] ? 'checked' : '')}>
+      <span>${m[1]} <b>+${m[2]}${m[4] ? ' each' : ''}</b><small>${m[3]}</small></span></label>`).join('');
+    $('ul-mods').querySelectorAll('input').forEach((e) => e.addEventListener('input', () => { ul.mods[e.dataset.k] = e.type === 'checkbox' ? e.checked : (+e.value || 0); ulRebuild(); }));
+  }
+  function ulRebuild(keepIdx) {
+    ulStop(); ul.steps = buildFlow(ul);
+    const want = docsTotal(ul), got = flowTotal(ul.steps);
+    if (want !== got) console.warn('flow count mismatch', want, got);
+    ul.idx = keepIdx ? Math.min(ul.idx, ul.steps.length - 1) : 0;
+    $('ul-thinkv').textContent = ul.think + ' s';
+    ulRender(); ldRender();
+  }
+  const LANE = { b: 120, a: 360, x: 600 };
+  function ulSeq(steps, idx) {
+    const W = 700, RH = 44, top = 52, H = top + steps.length * RH + 14;
+    let s = '';
+    [['b', 'Browser / user'], ['a', 'Your app'], ['x', 'Auth0 tenant']].forEach(([k, nm]) => {
+      s += `<line x1="${LANE[k]}" x2="${LANE[k]}" y1="${top - 12}" y2="${H - 8}" stroke="var(--line-strong)" stroke-dasharray="3 4"/>
+        <rect x="${LANE[k] - 52}" y="6" width="104" height="26" rx="7" fill="var(--sunken)" stroke="var(--line-strong)"/><text class="lane-h" x="${LANE[k]}" y="23" text-anchor="middle">${nm}</text>`;
+    });
+    steps.forEach((p, i) => {
+      if (i > idx) return;
+      const y = top + i * RH + 18, cur = i === idx, col = !p.counted ? 'var(--muted)' : (cur ? 'var(--brand)' : 'var(--token)');
+      const tt = `${p.t.toFixed(1)} s`;
+      if (p.kind === 'external') {
+        s += `<rect x="${LANE.b - 40}" y="${y - 14}" width="${LANE.x - LANE.b + 80}" height="28" rx="8" fill="none" stroke="${col}" stroke-dasharray="4 3"/><text x="${(LANE.b + LANE.x) / 2}" y="${y + 4}" text-anchor="middle">User signs in at the identity provider · ${tt} ⏱</text>`;
+        return;
+      }
+      const f = p.from, to = p.to, x1 = LANE[f], x2 = LANE[to];
+      if (f === to) {
+        s += `<path d="M${x1} ${y - 8} h26 v16 h-26" fill="none" stroke="${col}" stroke-width="${cur ? 2.4 : 1.6}" marker-end="url(#ar${cur ? 'c' : 'n'})"/>`;
+        s += `<text x="${x1 - 10}" y="${y + 3}" text-anchor="end" style="font-size:11px;${cur ? 'fill:var(--ink);font-weight:600' : ''}">${p.p}</text>`;
+      } else {
+        const mx = (x1 + x2) / 2;
+        s += `<line x1="${x1}" y1="${y}" x2="${x2 + (x2 > x1 ? -4 : 4)}" y2="${y}" stroke="${col}" stroke-width="${cur ? 2.6 : 1.7}" marker-end="url(#ar${cur ? 'c' : 'n'})"/>`;
+        s += `<text x="${mx}" y="${y - 6}" text-anchor="middle" style="font-size:11px;${cur ? 'fill:var(--ink);font-weight:600' : ''}">${p.m} ${p.p.length > 40 ? p.p.slice(0, 39) + '…' : p.p}</text>`;
+      }
+      s += `<circle cx="14" cy="${y}" r="9" fill="${cur ? 'var(--brand)' : 'var(--sunken)'}" stroke="${col}"/><text x="14" y="${y + 3.5}" text-anchor="middle" style="font-size:10px;font-weight:700;fill:${cur ? '#fff' : 'var(--ink)'}">${p.count}</text>`;
+      s += `<text x="30" y="${y + 3.5}" style="font-size:10px"><title>${p.human ? 'A person is acting here' : 'Elapsed time since the login began'}</title>${p.t.toFixed(1)} s${p.human ? ' ⏱' : ''}</text>`;
+    });
+    return `<svg class="chart" style="max-width:760px;margin:0 auto" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sequence diagram of the login requests so far">
+      <defs><marker id="arn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--token)"/></marker>
+      <marker id="arc" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--brand)"/></marker></defs>${s}</svg>`;
+  }
+  const TAGTXT = {
+    auth: ['info', 'Authentication API bucket −1'],
+    ulglobal: ['mute', 'All prompts per IP: 500 burst · 500/min'],
+    ulget: ['mute', 'Prompt GET per IP + state: 20 burst · 10/min'],
+    ulpost: ['mute', 'Prompt POST per IP: 10 burst · 5/min'],
+    unit: ['warn', 'Not itemised in the docs']
+  };
+  function ulRender() {
+    const S = ul.steps, s = S[ul.idx], last = S.length - 1, p = plan(), a = p.auth;
+    $('ul-bar').style.width = (last ? ul.idx / last * 100 : 100) + '%';
+    $('ul-stepno').textContent = `Step ${ul.idx + 1} of ${S.length}` + ` · ${s.counted ? s.count : s.count} of ${flowTotal(S)} counted requests`;
+    $('ul-prev').disabled = ul.idx === 0; $('ul-next').disabled = ul.idx === last;
+    $('ul-next').textContent = ul.idx === last ? 'Done' : 'Next step →';
+    $('ul-narr').innerHTML = `<h3>${s.title}</h3>` +
+      (s.kind === 'external' ? '' : `<p style="margin-bottom:6px"><code>${s.m} ${s.p}</code></p>`) + `<p>${s.desc}</p>` +
+      (s.human ? `<p class="note fine">⏱ A person is involved here: ${ul.think >= 1 ? 'about ' + (Math.round(s.dt * 10) / 10) + ' s' : ''} passes before this step.</p>` : '');
+    const tags = s.counted ? ['auth'].concat(s.tags.filter((t) => t !== 'unit')) : [];
+    if (s.tags.includes('unit')) tags.push('unit');
+    $('ul-tags').innerHTML = (s.counted ? tags : ['']).map((t) => t ? `<span class="pill ${TAGTXT[t][0]}">${TAGTXT[t][1]}</span>` : '<span class="pill mute">Not an Auth0 request: costs no tokens</span>').join('');
+    $('ul-seq').innerHTML = ulSeq(S, ul.idx);
+
+    const used = s.count, total = flowTotal(S), burst = a.burst, left = Math.max(0, burst - used);
+    $('ul-gauge').innerHTML = `<div class="stats"><div class="stat"><div class="k">This login so far</div><div class="v">${used}<small> of ${total}</small></div><div class="s">${fmt1(s.t)} s elapsed</div></div>
+      <div class="stat"><div class="k">${p.name}</div><div class="v">${fmt(burst)}<small> burst</small></div><div class="s">${fmt(a.rate)} / ${perTxt(a)} sustained</div></div></div>
+      <div class="meter"><i class="b" style="width:${Math.max(0.6, Math.min(100, used / burst * 100))}%"></i></div>
+      <div class="metertxt"><span>${fmt(used)} tokens spent by this one login</span><span>${fmt(left)} of ${fmt(burst)} left in an otherwise idle bucket</span></div>
+      <p class="fine" style="margin-top:10px">A full login costs <b>${((total / burst) * 100 < 1 ? '< 1' : fmt1(total / burst * 100))}%</b> of the burst bucket, and at ${fmt1(rps(a))} requests/s sustained your tenant can start roughly <b>${fmt(Math.floor(rps(a) / total))}</b> of these per second, on average.</p>`;
+    const g = S.slice(0, ul.idx + 1).filter((x) => x.counted && x.tags.includes('ulget')).length, po = S.slice(0, ul.idx + 1).filter((x) => x.counted && x.tags.includes('ulpost')).length;
+    const gTot = S.filter((x) => x.tags.includes('ulget')).length, pTot = S.filter((x) => x.tags.includes('ulpost')).length;
+    $('ul-prompts').innerHTML = ul.exp === 'cl' ? '<p class="fine">Classic Login doesn\'t use the Universal Login prompt endpoints.</p>' : `
+      <p class="fine" style="margin-top:-4px">These apply on top of the tenant limit and are counted per client IP.</p>
+      <div style="margin:10px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><span>Prompt <code>GET</code> (per IP + state)</span><b>${g} / 20 burst</b></div><div class="meter" style="height:10px"><i style="width:${g / 20 * 100}%"></i></div></div>
+      <div style="margin:10px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><span>Prompt <code>POST</code> (per IP)</span><b>${po} / 10 burst</b></div><div class="meter" style="height:10px"><i class="b" style="width:${po / 10 * 100}%"></i></div></div>
+      <p class="fine">GET is keyed on the <code>state</code> value, so each login gets its own bucket (this login uses ${gTot}). POST is only per IP: ${pTot} per login here, sustained at <b>5 per minute</b> per address, so many users behind one IP (or a test rig) can be limited here first.</p>`;
+  }
+  function ulGo(i) { ul.idx = Math.max(0, Math.min(ul.steps.length - 1, i)); ulRender(); if (ul.idx === ul.steps.length - 1) ulStop(); }
+  function ulStop() { if (ul.timer) { clearInterval(ul.timer); ul.timer = null; } $('ul-play').textContent = '▶ Auto-play'; }
+  function ulPlay() { if (ul.timer) return ulStop(); if (ul.idx === ul.steps.length - 1) ulGo(0); $('ul-play').textContent = '⏸ Pause'; ul.timer = setInterval(() => ulGo(ul.idx + 1), 1600); }
+  $('ul-next').addEventListener('click', () => { ulStop(); ulGo(ul.idx + 1); });
+  $('ul-prev').addEventListener('click', () => { ulStop(); ulGo(ul.idx - 1); });
+  $('ul-reset').addEventListener('click', () => { ulStop(); ulGo(0); });
+  $('ul-play').addEventListener('click', ulPlay);
+  $('ul-exp').addEventListener('change', (e) => { ul.exp = e.target.value; ul.mods = {}; ul.flow = 'pw'; ulBuildConfigUI(); ulRebuild(); });
+  $('ul-flow').addEventListener('change', (e) => { ul.flow = e.target.value; ulRebuild(); });
+  $('ul-think').addEventListener('input', (e) => { ul.think = +e.target.value; ulRebuild(true); });
+
+  /* ======================================================================
+     TAB 4 — LOGIN LOAD SIMULATOR
+     ====================================================================== */
+  const ld = { pat: 'steady', model: 'cont', lps: 20, spike: 50, init: false };
+  function runBucket(times, burst, perSec, per, model) {
+    let tokens = burst, last = 0, nextWin = per >= 60 ? 60 : 1; const w = per >= 60 ? 60 : 1, g = per >= 60 ? 1 : 1000;
+    const ok = new Uint8Array(times.length);
+    for (let i = 0; i < times.length; i++) {
+      const t = times[i];
+      if (model === 'fixed') { if (nextWin <= t) { const k = Math.floor((t - nextWin) / w) + 1; tokens = Math.min(burst, tokens + perSec * w * k); nextWin += k * w; } }
+      else { let e = Math.floor((t - last) * g + 1e-9) / g; if (e > 0) { tokens = Math.min(burst, tokens + perSec * e); last += e; } }
+      if (tokens >= 1 - 1e-9) { tokens -= 1; ok[i] = 1; }
+      times.lvl && (times.lvl[i] = tokens);
+    }
+    return ok;
+  }
+  function ldLimits() {
+    const p = plan(), N = flowTotal(ul.steps) || 1, r = rps(p.auth), b = p.auth.burst;
+    return { p, N, r, b, maxLps: Math.max(2, Math.ceil(r * 2 / N)), maxSpike: Math.max(2, Math.ceil(b * 3 / N)) };
+  }
+  function ldSyncRanges(reset) {
+    const L = ldLimits(), lps = $('ld-lps'), sp = $('ld-spike');
+    lps.max = L.maxLps; sp.max = L.maxSpike;
+    if (reset) { ld.lps = Math.max(1, Math.round(L.r / L.N * 0.8)); ld.spike = Math.max(1, Math.round(L.b / L.N * 1.5)); }
+    ld.lps = Math.min(ld.lps, L.maxLps); ld.spike = Math.min(ld.spike, L.maxSpike);
+    lps.value = ld.lps; sp.value = ld.spike;
+  }
+  function ldRender() {
+    if (!$('ld-lps')) return;
+    const L = ldLimits(), p = L.p, S = ul.steps;
+    $('ld-planname').textContent = p.name;
+    $('ld-lpsv').textContent = fmt(ld.lps) + ' / s'; $('ld-spikev').textContent = fmt(ld.spike) + ' logins';
+    $('ld-steady').classList.toggle('hidden', ld.pat === 'spike'); $('ld-spikebox').classList.toggle('hidden', ld.pat === 'steady');
+    const dur = flowDuration(S), offs = S.filter((x) => x.counted).map((x) => x.t);
+    $('ld-flow').innerHTML = `<span class="pill info">${ul.exp === 'ul' ? 'Universal' : 'Classic'} · ${FLOWS[ul.exp].find((f) => f[0] === ul.flow)[1].replace(' — ', ': ')}</span>` +
+      Object.entries(ul.mods).filter(([k, v]) => v).map(([k, v]) => `<span class="pill mute">${MODS[ul.exp].find((m) => m[0] === k)[1]}${typeof v === 'number' ? ' ×' + v : ''}</span>`).join('') +
+      `<span class="pill mute">${L.N} requests over ${fmt1(dur)} s</span>`;
+    // arrivals
+    const D = 20, arr = [];
+    if (ld.pat !== 'spike') { const n = Math.round(ld.lps * D); for (let k = 0; k < n; k++) arr.push(k / ld.lps); }
+    if (ld.pat !== 'steady') { const at = ld.pat === 'both' ? 6 : 1; for (let k = 0; k < ld.spike; k++) arr.push(at + k / ld.spike); }
+    const reqs = []; arr.forEach((a, k) => offs.forEach((o) => reqs.push([a + o, k])));
+    reqs.sort((x, y) => x[0] - y[0]);
+    const times = new Float64Array(reqs.length); reqs.forEach((x, i) => { times[i] = x[0]; });
+    times.lvl = new Float64Array(reqs.length);
+    const ok = runBucket(times, L.b, L.r, p.auth.per, ld.model);
+    const H = Math.max(10, Math.ceil((arr.length ? Math.max(...arr) : 0) + dur + 3)), served = new Array(H).fill(0), rej = new Array(H).fill(0), lvl = new Array(H).fill(L.b), lvlMin = new Array(H).fill(L.b);
+    const failed = new Uint8Array(arr.length);
+    reqs.forEach((x, i) => { const sec = Math.min(H - 1, Math.floor(x[0])); if (ok[i]) served[sec]++; else { rej[sec]++; failed[x[1]] = 1; } lvlMin[sec] = Math.min(lvlMin[sec], times.lvl[i]); lvl[sec] = times.lvl[i]; });
+    // carry bucket level through quiet seconds
+    for (let i = 1; i < H; i++) if (!reqs.length || (served[i] + rej[i]) === 0) { lvl[i] = Math.min(L.b, lvl[i - 1] + L.r); lvlMin[i] = lvl[i]; }
+    const nFail = failed.reduce((a, b) => a + b, 0), nRej = rej.reduce((a, b) => a + b, 0), peakRps = Math.max(0, ...served.map((v, i) => v + rej[i]));
+    const steadyCap = Math.floor(L.r / L.N), inflight = ld.pat === 'spike' ? ld.spike : Math.round(ld.lps * dur);
+    $('ld-stats').innerHTML =
+      `<div class="stat"><div class="k">Requests per login</div><div class="v">${L.N}</div><div class="s">over ~${fmt1(dur)} s</div></div>` +
+      `<div class="stat"><div class="k">Steady capacity</div><div class="v">${fmt(steadyCap)}<small> logins/s</small></div><div class="s">${fmt1(L.r)} req/s ÷ ${L.N}</div></div>` +
+      `<div class="stat"><div class="k">Peak load seen</div><div class="v">${fmt(peakRps)}<small> req/s</small></div><div class="s">vs ${fmt1(L.r)}/s sustained, ${fmt(L.b)} burst</div></div>` +
+      `<div class="stat"><div class="k">Logins that failed</div><div class="v" style="color:${nFail ? 'var(--bad)' : 'var(--ok)'}">${arr.length ? fmt1(nFail / arr.length * 100) : 0}<small>%</small></div><div class="s">${fmt(nFail)} of ${fmt(arr.length)} · ${fmt(nRej)} × 429</div></div>`;
+    const steadyMsg = ld.pat !== 'spike' ? `<p>At <b>${fmt(ld.lps)} logins/s</b> each login's requests are spread over about ${fmt1(dur)} s, so roughly <b>${fmt(inflight)}</b> people are part-way through logging in at any moment. In steady state the tenant sees ${fmt(ld.lps * L.N)} requests/s.</p>` : '';
+    const spikeMsg = ld.pat !== 'steady' ? `<p>The spike's <b>${fmt(ld.spike)}</b> logins start inside one second, but only their first request(s) land then; the rest trickle in over ${fmt1(dur)} s, so the one-second peak is ${fmt(peakRps)} req/s, not ${fmt(ld.spike * L.N)}.</p>` : '';
+    $('ld-verdict').innerHTML = (nRej === 0 ? `<span class="pill ok">No 429s</span> <b>This traffic fits ${p.name}.</b>` : `<span class="pill bad">${fmt(nRej)} requests rejected</span> <b>${fmt(nFail)} login${nFail === 1 ? '' : 's'} would hit an error</b> (any rejected request breaks that login).`) +
+      `<div style="margin-top:8px">${steadyMsg}${spikeMsg}</div><p class="fine">Average demand is what the sustained limit polices; the burst bucket absorbs short surges on top. Both matter.</p>`;
+    // request chart
+    const W = 760, Ht = 230, pl = 40, pr = 10, pt = 14, pb = 26, ymax = Math.max(peakRps, L.r) * 1.15 || 1;
+    const X = (i) => pl + i / H * (W - pl - pr), Y = (v) => pt + (1 - v / ymax) * (Ht - pt - pb), bw = Math.max(2, (W - pl - pr) / H - 2);
+    let g = ''; for (let k = 0; k <= 4; k++) { const v = ymax * k / 4; g += `<line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pl - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v)}</text>`; }
+    for (let i = 0; i < H; i += Math.max(1, Math.round(H / 12))) g += `<text x="${X(i) + bw / 2}" y="${Ht - 8}" text-anchor="middle">${i}s</text>`;
+    let bars = ''; for (let i = 0; i < H; i++) { const s0 = served[i], r0 = rej[i]; if (s0) bars += `<rect x="${X(i)}" y="${Y(s0)}" width="${bw}" height="${Y(0) - Y(s0)}" fill="var(--token)" rx="1.5"><title>${i}s: ${s0} served</title></rect>`; if (r0) bars += `<rect x="${X(i)}" y="${Y(s0 + r0)}" width="${bw}" height="${Y(s0) - Y(s0 + r0)}" fill="var(--bad)" rx="1.5"><title>${i}s: ${r0} rejected</title></rect>`; }
+    $('ld-chart').innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Requests per second against the sustained limit">${g}${bars}
+      <line x1="${pl}" x2="${W - pr}" y1="${Y(L.r)}" y2="${Y(L.r)}" stroke="var(--ink)" stroke-width="1.6" stroke-dasharray="6 4"/><text x="${W - pr}" y="${Y(L.r) - 5}" text-anchor="end" style="fill:var(--ink);font-weight:600">${fmt1(L.r)} req/s sustained</text></svg>`;
+    // bucket chart
+    const Hb = 150, Yb = (v) => 10 + (1 - v / L.b) * (Hb - 34);
+    let d = lvl.map((v, i) => (i ? 'L' : 'M') + (X(i) + bw / 2).toFixed(1) + ' ' + Yb(v).toFixed(1)).join(' ');
+    let dm = lvlMin.map((v, i) => (i ? 'L' : 'M') + (X(i) + bw / 2).toFixed(1) + ' ' + Yb(v).toFixed(1)).join(' ');
+    $('ld-bucket').innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${Hb}" role="img" aria-label="Bucket level over time">
+      <line x1="${pl}" x2="${W - pr}" y1="${Yb(L.b)}" y2="${Yb(L.b)}" stroke="var(--line)"/><text x="${pl - 6}" y="${Yb(L.b) + 4}" text-anchor="end">${fmt(L.b)}</text>
+      <line x1="${pl}" x2="${W - pr}" y1="${Yb(0)}" y2="${Yb(0)}" stroke="var(--line)"/><text x="${pl - 6}" y="${Yb(0) + 4}" text-anchor="end">0</text>
+      <path d="${dm}" fill="none" stroke="var(--brand)" stroke-width="2"><title>lowest level in each second</title></path>
+      <text x="${W - pr}" y="${Hb - 6}" text-anchor="end">orange: lowest tokens left in each second</text></svg>`;
+  }
+  segBind('ld-pat', 'pat', (v) => { ld.pat = v; ldRender(); });
+  segBind('ld-model', 'model', (v) => { ld.model = v; ldRender(); });
+  $('ld-lps').addEventListener('input', (e) => { ld.lps = +e.target.value; ldRender(); });
+  $('ld-spike').addEventListener('input', (e) => { ld.spike = +e.target.value; ldRender(); });
+
+  /* ======================================================================
+     SHELL: plan picker, tabs, theme, keyboard
+     ====================================================================== */
+  $('plan').innerHTML = ['Public cloud', 'Private Cloud'].map((g) => `<optgroup label="${g}">` + PLANS.filter((p) => p.group === g).map((p) => `<option value="${p.id}">${p.name}</option>`).join('') + '</optgroup>').join('');
+  function setPlan(id) {
+    planId = id; $('plan').value = id; pbUsed = null;
+    const env = rps(plan().auth); envT1 = Math.round(env * 0.9333); envT2 = Math.round(env * 0.6); cc.rps = Math.min(400, Math.round(env * 0.8)) || 1;
+    renderPlans(); tbRenderPlan(); ulRender(); ldSyncRanges(true); ldRender();
+  }
+  $('plan').addEventListener('change', (e) => setPlan(e.target.value));
+
+  let tab = 'plans';
+  function setTab(t) {
+    tbStop(); ulStop(); tab = t;
+    document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t));
+    ['plans', 'bucket', 'ul', 'load'].forEach((k) => $('tab-' + k).classList.toggle('hidden', k !== t));
+    if (t === 'load') ldRender();
+  }
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+  $('theme').addEventListener('click', () => {
+    const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t; try { localStorage.setItem('rl-theme', t); } catch (e) {}
+  });
+  document.addEventListener('keydown', (e) => {
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return;
+    if (tab === 'bucket') { tbStop(); tbGo(tb.idx + d); } else if (tab === 'ul') { ulStop(); ulGo(ul.idx + d); }
+  });
+
+  // init
+  $('plan').value = planId;
+  ulBuildConfigUI(); ul.steps = buildFlow(ul); $('ul-thinkv').textContent = ul.think + ' s';
+  const env0 = rps(plan().auth); envT1 = Math.round(env0 * 0.9333); envT2 = Math.round(env0 * 0.6);
+  renderPlans(); tbRebuild(); tbRenderPlan(); ulRender(); ldSyncRanges(true); ldRender();
+})();
+</script>
+</body>
+</html>
